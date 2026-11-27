@@ -170,8 +170,8 @@ export function DualImageCropModal({
   const canSubmit = croppedAreaPixelsDesktop && croppedAreaPixelsMobile;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-3 sm:p-4">
-      <div className="bg-background flex h-[min(92vh,880px)] w-full max-w-6xl flex-col overflow-hidden border border-border">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-2 sm:p-4">
+      <div className="bg-background flex h-[min(92dvh,880px)] w-full max-w-6xl flex-col overflow-hidden rounded-md border border-border">
         <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border p-3 sm:p-4">
           <h3 className="text-xs font-medium uppercase tracking-wider sm:text-sm">{title}</h3>
           <div className="flex gap-2">
@@ -197,15 +197,15 @@ export function DualImageCropModal({
           <div className="flex-shrink-0 border-b border-border px-3 py-3 sm:px-4">{toolbar}</div>
         ) : null}
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 md:flex-row md:gap-4 md:overflow-hidden md:p-4">
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5 md:gap-2">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3 md:flex-row md:gap-4 md:overflow-hidden md:p-4">
+          <section className="flex shrink-0 flex-col gap-1.5 md:min-h-0 md:min-w-0 md:flex-1 md:gap-2">
             <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
               Desktop — {desktopLabel}
             </p>
-            <div className="flex flex-col gap-2 rounded-md border border-border bg-muted/30 px-2 py-2 sm:flex-row sm:items-center sm:px-3">
+            <div className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-2 sm:px-3">
               <label
                 htmlFor="dual-crop-rotation-desktop"
-                className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:w-24 sm:shrink-0"
+                className="shrink-0 text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:w-20"
               >
                 Rotation
               </label>
@@ -217,14 +217,14 @@ export function DualImageCropModal({
                 step={1}
                 value={rotationDesktop}
                 onChange={(e) => setRotationDesktop(Number(e.target.value))}
-                className="h-2 w-full flex-1 cursor-pointer accent-foreground"
+                className="h-2 min-w-0 flex-1 cursor-pointer accent-foreground"
                 aria-valuemin={0}
                 aria-valuemax={360}
                 aria-valuenow={rotationDesktop}
               />
-              <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{rotationDesktop}°</span>
+              <span className="w-9 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{rotationDesktop}°</span>
             </div>
-            <div className="relative min-h-[200px] flex-1 rounded-md border border-border bg-black/40 md:min-h-0">
+            <div className="relative h-[240px] w-full overflow-hidden rounded-md border border-border bg-black/40 sm:h-[280px] md:h-auto md:min-h-0 md:flex-1">
               <Cropper
                 image={imageSrc}
                 crop={cropDesktop}
@@ -241,14 +241,14 @@ export function DualImageCropModal({
             </div>
           </section>
 
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5 md:gap-2">
+          <section className="flex shrink-0 flex-col gap-1.5 md:min-h-0 md:min-w-0 md:flex-1 md:gap-2">
             <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
               Mobile — {mobileLabel}
             </p>
-            <div className="flex flex-col gap-2 rounded-md border border-border bg-muted/30 px-2 py-2 sm:flex-row sm:items-center sm:px-3">
+            <div className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-2 sm:px-3">
               <label
                 htmlFor="dual-crop-rotation-mobile"
-                className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:w-24 sm:shrink-0"
+                className="shrink-0 text-[10px] font-medium uppercase tracking-wider text-muted-foreground sm:w-20"
               >
                 Rotation
               </label>
@@ -260,14 +260,14 @@ export function DualImageCropModal({
                 step={1}
                 value={rotationMobile}
                 onChange={(e) => setRotationMobile(Number(e.target.value))}
-                className="h-2 w-full flex-1 cursor-pointer accent-foreground"
+                className="h-2 min-w-0 flex-1 cursor-pointer accent-foreground"
                 aria-valuemin={0}
                 aria-valuemax={360}
                 aria-valuenow={rotationMobile}
               />
-              <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{rotationMobile}°</span>
+              <span className="w-9 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{rotationMobile}°</span>
             </div>
-            <div className="relative min-h-[200px] flex-1 rounded-md border border-border bg-black/40 md:min-h-0">
+            <div className="relative h-[240px] w-full overflow-hidden rounded-md border border-border bg-black/40 sm:h-[280px] md:h-auto md:min-h-0 md:flex-1">
               <Cropper
                 image={imageSrc}
                 crop={cropMobile}

@@ -59,16 +59,19 @@ function MobileCropPreview({ url, label }: { url: string | null | undefined; lab
   if (!url) {
     return (
       <div
-        className="flex h-28 w-14 shrink-0 flex-col items-center justify-center rounded border border-dashed border-border bg-muted/40 px-1 text-center text-[9px] font-medium uppercase leading-tight text-muted-foreground"
+        className="flex aspect-[3/4] w-full flex-col items-center justify-center rounded border border-dashed border-border bg-muted/40 px-1 text-center text-[10px] font-medium uppercase leading-tight text-muted-foreground"
         title="No mobile crop yet"
       >
-        Mobile
+        No crop
       </div>
     );
   }
   return (
-    <div className="relative h-28 w-14 shrink-0 overflow-hidden rounded border border-border" title={`${label} — mobile`}>
-      <Image src={url} alt={`${label} mobile`} fill className="object-cover" sizes="56px" />
+    <div
+      className="relative aspect-[3/4] w-full overflow-hidden rounded border border-border bg-muted/40"
+      title={`${label} — mobile`}
+    >
+      <Image src={url} alt={`${label} mobile`} fill className="object-cover" sizes="80px" />
     </div>
   );
 }
@@ -178,35 +181,49 @@ export function LandingAdminClient({ images, genderImages }: LandingAdminClientP
   const renderSlot = (slot: Slot) => {
     const row = getRow(slot);
     const label = SLOT_LABELS[slot.key];
+    const isUploading = uploadingSlot === slotId(slot);
     return (
-      <div key={slotId(slot)} className="overflow-hidden rounded-lg border border-border bg-muted">
-        <div className="flex gap-2 p-2">
-          <div className="relative aspect-[3/4] min-w-0 flex-1">
-            <Image
-              src={row?.imageUrl ?? FALLBACK_IMAGES[slot.key]}
-              alt={`${label} landing desktop`}
-              fill
-              className="object-cover"
-              sizes="(max-width: 768px) 100vw, 50vw"
-            />
-            <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity hover:opacity-100">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => triggerFileInput(slot)}
-                disabled={isDisabled}
-              >
-                {uploadingSlot === slotId(slot) ? "Uploading…" : "Upload / Change"}
-              </Button>
+      <div key={slotId(slot)} className="overflow-hidden rounded-lg border border-border bg-card">
+        <div className="flex items-start gap-3 p-3">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <span className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              Desktop
+            </span>
+            <div className="relative aspect-[3/4] w-full overflow-hidden rounded border border-border bg-muted/40">
+              <Image
+                src={row?.imageUrl ?? FALLBACK_IMAGES[slot.key]}
+                alt={`${label} landing desktop`}
+                fill
+                className="object-cover"
+                sizes="(max-width: 768px) 75vw, 40vw"
+              />
+              {isUploading && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/50 text-xs font-medium text-white">
+                  Uploading…
+                </div>
+              )}
             </div>
           </div>
-          <div className="flex flex-col justify-center pt-6">
-            <span className="mb-1 text-[10px] font-medium uppercase text-muted-foreground">Mobile</span>
+          <div className="flex w-20 shrink-0 flex-col gap-1.5 sm:w-24">
+            <span className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              Mobile
+            </span>
             <MobileCropPreview url={row?.mobileImageUrl} label={`${label} landing`} />
           </div>
         </div>
-        <div className="p-4 text-sm font-medium">{label}</div>
+        <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 px-3 py-3 sm:px-4">
+          <span className="truncate text-sm font-medium text-foreground">{label}</span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => triggerFileInput(slot)}
+            disabled={isDisabled}
+            className="shrink-0"
+          >
+            {isUploading ? "Uploading…" : "Upload / Change"}
+          </Button>
+        </div>
       </div>
     );
   };
