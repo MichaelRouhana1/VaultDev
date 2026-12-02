@@ -16,6 +16,7 @@ export type AuditAction =
   | "product.bulk_archive"
   | "product.bulk_unarchive"
   | "product.bulk_force_delete"
+  | "product.reorder"
   | "category.create"
   | "category.update"
   | "category.delete"

@@ -18,6 +18,7 @@ const nextConfig: NextConfig = {
   },
   images: {
     remotePatterns: getImageRemotePatterns(),
+    qualities: [75, 85],
     /** User-uploaded SVGs from R2; only trusted admin uploads. */
     dangerouslyAllowSVG: true,
   },

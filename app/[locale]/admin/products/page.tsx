@@ -120,13 +120,18 @@ export default async function AdminProductsPage({
         color: products.color,
         isVisible: products.isVisible,
         isArchived: products.isArchived,
+        sortOrder: products.sortOrder,
         categorySlug: categories.slug,
         categoryLabel: categories.label,
       })
       .from(products)
       .innerJoin(categories, eq(products.mainCategoryId, categories.id))
       .where(eq(products.storeType, adminStore))
-      .orderBy(desc(products.id)),
+      .orderBy(
+        sql`CASE WHEN ${products.sortOrder} IS NULL THEN 1 ELSE 0 END ASC`,
+        asc(products.sortOrder),
+        desc(products.id),
+      ),
   ]);
 
   const categoryList = categoryRows
@@ -232,6 +237,7 @@ export default async function AdminProductsPage({
     images: firstImageByProductId[p.id] ? [firstImageByProductId[p.id]] : [],
     isVisible: p.isVisible,
     isArchived: p.isArchived,
+    sortOrder: p.sortOrder ?? null,
     totalStock: totalStockByProduct[p.id] ?? 0,
     variantStockRows: variantsByProductId[p.id] ?? [],
     categorySlug: p.categorySlug,

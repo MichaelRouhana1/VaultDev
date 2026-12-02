@@ -344,6 +344,7 @@ export function SearchClient({
     list.sort((a, b) => {
       const stockDelta = Number(inStock(b.product.id)) - Number(inStock(a.product.id));
       if (stockDelta !== 0) return stockDelta;
+      if (sort === "newest") return b.product.id - a.product.id;
       if (sort === "price-low") return a.effectivePrice - b.effectivePrice;
       if (sort === "price-high") return b.effectivePrice - a.effectivePrice;
       return 0;

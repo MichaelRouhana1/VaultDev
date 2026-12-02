@@ -17,7 +17,7 @@ import {
   getProductAttributeValueSlugsByProductIds,
 } from "@/actions/storefront-products";
 import { storefrontLocaleFromParam } from "@/lib/storefront-product-locale";
-import { shopListingNavKeyFromState } from "@/lib/shop-listing-nav-key";
+import { parseShopSortParam, shopListingNavKeyFromState } from "@/lib/shop-listing-nav-key";
 import { notFound } from "next/navigation";
 import { isListingStore, type ListingStore } from "@/lib/store-scope";
 
@@ -74,7 +74,13 @@ export default async function ShopPage({ params, searchParams }: ShopPageProps) 
   const search = await searchParams;
   const cat = search.cat;
   const q = search.q?.trim();
-  const initialSort: ShopSortOption = search.sort === "price-high" ? "price-high" : "price-low";
+  const initialSort: ShopSortOption = parseShopSortParam(search.sort);
+  const serverSort =
+    initialSort === "price-low"
+      ? "price-asc"
+      : initialSort === "price-high"
+        ? "price-desc"
+        : initialSort;
 
   const [validSlugs, storeSlugs, storeCategories] = await Promise.all([
     getValidCategorySlugs(),
@@ -93,7 +99,7 @@ export default async function ShopPage({ params, searchParams }: ShopPageProps) 
   const [attributeSectionsForFilters, facetProductIds, productList] = await Promise.all([
     getShopAttributeFacetsForListingContext(st, listingContext),
     getShopProductIdsForListingContext(st, listingContext),
-    getShopProductsForStore(st, listingContext, locale),
+    getShopProductsForStore(st, listingContext, locale, { sort: serverSort }),
   ]);
 
   let filterVariantSizes: string[] = [];

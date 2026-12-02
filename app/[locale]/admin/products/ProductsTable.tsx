@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   useReactTable,
   getCoreRowModel,
@@ -31,9 +31,10 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { MoreHorizontal } from "lucide-react";
+import { ArrowUpDown, MoreHorizontal, Pin, PinOff, Table2 } from "lucide-react";
 import { deleteProduct } from "@/actions/deleteProduct";
 import { unarchiveProduct } from "@/actions/unarchiveProduct";
+import { pinProductToTop, unpinProduct } from "@/actions/product-order";
 import { storeTypeLabelEn } from "@/lib/store-type-display";
 import { isListingStore } from "@/lib/store-scope";
 import { forceDeleteProduct } from "@/actions/forceDeleteProduct";
@@ -41,9 +42,10 @@ import { bulkArchiveProducts } from "@/actions/bulkArchiveProducts";
 import { bulkUnarchiveProducts } from "@/actions/bulkUnarchiveProducts";
 import { bulkForceDeleteProducts } from "@/actions/bulkForceDeleteProducts";
 import { applyBulkDiscount, removeBulkDiscount, clearExpiredSales } from "@/actions/bulk-discount";
-import { getProductDisplayPrice, isProductOnSale, getProductDiscountPercent } from "@/lib/utils";
+import { cn, getProductDisplayPrice, isProductOnSale, getProductDiscountPercent } from "@/lib/utils";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import { ProductOrderMerchandiser } from "@/components/admin/ProductOrderMerchandiser";
 
 interface ProductWithMeta {
   id: number;
@@ -58,6 +60,7 @@ interface ProductWithMeta {
   images: string[];
   isVisible: boolean;
   isArchived?: boolean;
+  sortOrder: number | null;
   totalStock: number;
   variantStockRows: AdminVariantStockRow[];
   categorySlug: string;
@@ -108,6 +111,95 @@ export function ProductsTable({
   const [isBulkArchiving, startBulkArchive] = useTransition();
   const [isBulkUnarchiving, startBulkUnarchive] = useTransition();
   const [isForceDeleting, setIsForceDeleting] = useState(false);
+  const [activeView, setActiveView] = useState<"catalog" | "order">("catalog");
+  const [recentlyChangedId, setRecentlyChangedId] = useState<number | null>(null);
+  const pinMutationSeqRef = useRef(0);
+
+  /** Shared optimistic pin sequence (`#1..#N`) so Catalog & Storefront Order update in 0ms without a full page reload. */
+  const serverPinnedIds = useMemo(
+    () =>
+      products
+        .filter((p) => p.sortOrder != null)
+        .sort((a, b) => (a.sortOrder! - b.sortOrder!) || (b.id - a.id))
+        .map((p) => p.id),
+    [products],
+  );
+  const [livePinnedIds, setLivePinnedIds] = useState<number[]>(serverPinnedIds);
+
+  useEffect(() => {
+    setLivePinnedIds(serverPinnedIds);
+  }, [serverPinnedIds]);
+
+  const productsWithLiveOrder = useMemo(() => {
+    const rankById = new Map<number, number>();
+    livePinnedIds.forEach((id, idx) => rankById.set(id, idx + 1));
+
+    return products
+      .map((p) => ({
+        ...p,
+        sortOrder: rankById.get(p.id) ?? null,
+      }))
+      .sort((a, b) => {
+        if (a.sortOrder != null && b.sortOrder != null) {
+          if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+        } else if (a.sortOrder != null) {
+          return -1;
+        } else if (b.sortOrder != null) {
+          return 1;
+        }
+        return b.id - a.id;
+      });
+  }, [products, livePinnedIds]);
+
+  const pinnedCount = useMemo(
+    () => productsWithLiveOrder.filter((p) => !p.isArchived && p.isVisible && p.sortOrder != null).length,
+    [productsWithLiveOrder],
+  );
+
+  const flashProductRow = (id: number) => {
+    setRecentlyChangedId(id);
+    window.setTimeout(() => {
+      setRecentlyChangedId((curr) => (curr === id ? null : curr));
+    }, 500);
+  };
+
+  const handleTogglePin = async (p: ProductWithMeta) => {
+    const wasPinned = p.sortOrder != null;
+    const previousPinnedIds = livePinnedIds;
+    const optimisticPinnedIds = wasPinned
+      ? previousPinnedIds.filter((id) => id !== p.id)
+      : [p.id, ...previousPinnedIds.filter((id) => id !== p.id)];
+
+    const seq = ++pinMutationSeqRef.current;
+
+    // Apply immediately (0ms perceived latency)
+    setLivePinnedIds(optimisticPinnedIds);
+    flashProductRow(p.id);
+    toast.success(
+      wasPinned
+        ? `Unpinned "${p.name}" (returns to newest-first)`
+        : `Pinned "${p.name}" to #1`,
+      { id: "product-order-toast" },
+    );
+
+    try {
+      const res = wasPinned ? await unpinProduct(p.id) : await pinProductToTop(p.id);
+      if (seq !== pinMutationSeqRef.current) return;
+      if (res.success === false) {
+        setLivePinnedIds(previousPinnedIds);
+        toast.error(res.error, { id: "product-order-toast" });
+        return;
+      }
+      // Reconcile with exact server sequence (e.g. if another admin tab edited simultaneously)
+      setLivePinnedIds(res.pinnedIds);
+    } catch {
+      if (seq !== pinMutationSeqRef.current) return;
+      setLivePinnedIds(previousPinnedIds);
+      toast.error(wasPinned ? "Failed to unpin product" : "Failed to pin product", {
+        id: "product-order-toast",
+      });
+    }
+  };
 
   const visibleProducts = useMemo(() => {
     const tokens = query
@@ -115,12 +207,12 @@ export function ProductsTable({
       .toLowerCase()
       .split(/\s+/)
       .filter((token) => token.length >= 2);
-    return products.filter((product) => {
+    return productsWithLiveOrder.filter((product) => {
       if (category && category !== "all" && product.categorySlug !== category) return false;
       if (tokens.length === 0) return true;
       return tokens.every((token) => product.searchText.includes(token));
     });
-  }, [products, query, category]);
+  }, [productsWithLiveOrder, query, category]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -479,6 +571,39 @@ export function ProductsTable({
       ),
     },
     {
+      id: "order",
+      header: "Order",
+      cell: ({ row }) => {
+        const p = row.original;
+        const isPinned = p.sortOrder != null;
+        return (
+          <div className="flex items-center gap-1.5">
+            {isPinned ? (
+              <span
+                className="inline-flex items-center rounded bg-foreground px-2 py-0.5 text-xs font-semibold text-background tabular-nums"
+                title={`Pinned at position #${p.sortOrder}`}
+              >
+                #{p.sortOrder}
+              </span>
+            ) : (
+              <span className="text-xs text-muted-foreground">Auto</span>
+            )}
+            {!p.isArchived && (
+              <button
+                type="button"
+                onClick={() => void handleTogglePin(p)}
+                title={isPinned ? "Unpin (return to newest-first)" : "Pin to #1"}
+                aria-label={isPinned ? `Unpin ${p.name}` : `Pin ${p.name} to top`}
+                className="inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-foreground/60 transition-[color,background-color,border-color,transform] duration-150 hover:border-border hover:bg-muted hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground"
+              >
+                {isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+              </button>
+            )}
+          </div>
+        );
+      },
+    },
+    {
       id: "actions",
       header: () => <span className="text-right block">Actions</span>,
       cell: ({ row }) => {
@@ -518,38 +643,96 @@ export function ProductsTable({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-        <Input
-          placeholder="Search by name..."
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="w-full sm:max-w-xs"
-        />
-        <Select value={category} onValueChange={handleCategoryChange}>
-          <SelectTrigger className="w-full sm:w-[200px]">
-            <SelectValue placeholder="All categories" />
-          </SelectTrigger>
-          <SelectContent>
-            {[
-              { value: "all", label: "All categories" },
-              ...categories.map((c) => ({ value: c.slug, label: c.label })),
-            ].map((c) => (
-              <SelectItem key={c.value} value={c.value}>
-                {c.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleClearExpiredSales}
-          disabled={isClearingExpired}
-          className="w-full shrink-0 sm:w-auto"
-        >
-          {isClearingExpired ? "Clearing…" : "Clear expired sales"}
-        </Button>
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center flex-1">
+          <div
+            className="inline-flex items-center rounded-md border border-border bg-muted/40 p-0.5 self-start shrink-0"
+            role="tablist"
+            aria-label="Products workspace view"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === "catalog"}
+              onClick={() => setActiveView("catalog")}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground",
+                activeView === "catalog"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Table2 className="h-3.5 w-3.5" />
+              Catalog
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === "order"}
+              onClick={() => setActiveView("order")}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground",
+                activeView === "order"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <ArrowUpDown className="h-3.5 w-3.5" />
+              Storefront order
+              {pinnedCount > 0 && (
+                <span className="ml-0.5 inline-flex items-center rounded-full bg-foreground px-1.5 py-0.25 text-[10px] font-semibold text-background tabular-nums">
+                  {pinnedCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          <Input
+            placeholder="Search by name..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="w-full sm:max-w-xs"
+          />
+          <Select value={category} onValueChange={handleCategoryChange}>
+            <SelectTrigger className="w-full sm:w-[200px]">
+              <SelectValue placeholder="All categories" />
+            </SelectTrigger>
+            <SelectContent>
+              {[
+                { value: "all", label: "All categories" },
+                ...categories.map((c) => ({ value: c.slug, label: c.label })),
+              ].map((c) => (
+                <SelectItem key={c.value} value={c.value}>
+                  {c.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {activeView === "catalog" && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleClearExpiredSales}
+            disabled={isClearingExpired}
+            className="w-full shrink-0 sm:w-auto"
+          >
+            {isClearingExpired ? "Clearing…" : "Clear expired sales"}
+          </Button>
+        )}
       </div>
+
+      {activeView === "order" ? (
+        <ProductOrderMerchandiser
+          products={productsWithLiveOrder}
+          storeType={isListingStore(storeType) ? storeType : "streetwear"}
+          categoryFilter={category}
+          searchQuery={query}
+          onPinnedIdsCommitted={setLivePinnedIds}
+        />
+      ) : (
+      <>
 
       {selectedCount > 0 && (
         <div className="flex flex-col gap-3 p-4 bg-muted/50 rounded-lg border border-border sm:flex-row sm:items-center sm:justify-between">
@@ -639,7 +822,12 @@ export function ProductsTable({
               table.getRowModel().rows.map((row) => (
                 <tr
                   key={row.id}
-                  className="border-t border-border hover:bg-muted/30"
+                  className={cn(
+                    "border-t border-border transition-colors duration-300",
+                    recentlyChangedId === row.original.id
+                      ? "bg-foreground/[0.06]"
+                      : "hover:bg-muted/30",
+                  )}
                 >
                   {row.getVisibleCells().map((cell) => (
                     <td key={cell.id} className="px-4 py-3 overflow-visible">
@@ -655,6 +843,8 @@ export function ProductsTable({
           </tbody>
         </table>
       </div>
+      </>
+      )}
 
       <Dialog
         open={rowActionsProduct != null}
@@ -667,6 +857,30 @@ export function ProductsTable({
           {rowActionsProduct && (
             <div className="flex flex-col gap-2 py-2">
               <p className="text-sm text-muted-foreground line-clamp-2">{rowActionsProduct.name}</p>
+              {!rowActionsProduct.isArchived && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full justify-center gap-2"
+                  onClick={() => {
+                    const p = rowActionsProduct;
+                    setRowActionsProduct(null);
+                    void handleTogglePin(p);
+                  }}
+                >
+                  {rowActionsProduct.sortOrder != null ? (
+                    <>
+                      <PinOff className="h-4 w-4" />
+                      Unpin from top
+                    </>
+                  ) : (
+                    <>
+                      <Pin className="h-4 w-4" />
+                      Pin to #1 on storefront
+                    </>
+                  )}
+                </Button>
+              )}
               {!rowActionsProduct.isArchived ? (
                 <Button
                   type="button"

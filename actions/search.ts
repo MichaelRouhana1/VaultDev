@@ -36,6 +36,7 @@ type ListingSelectRow = {
   isVisible: boolean;
   storeType: "streetwear" | "formal" | "women";
   mainCategoryId: number;
+  sortOrder: number | null;
 };
 
 export type SearchProductRow = ReturnType<typeof withLocalizedProductCopy<ListingSelectRow>>;

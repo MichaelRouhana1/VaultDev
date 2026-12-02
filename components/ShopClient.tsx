@@ -192,10 +192,34 @@ export function ShopClient({
       });
     }
 
+    const isInStock = (id: number) => (variantsByProductId[id] ?? []).some((v) => v.stock > 0);
+
     if (sort === "price-low") {
-      list.sort((a, b) => a.effectivePrice - b.effectivePrice);
+      list.sort((a, b) => a.effectivePrice - b.effectivePrice || b.product.id - a.product.id);
+    } else if (sort === "price-high") {
+      list.sort((a, b) => b.effectivePrice - a.effectivePrice || b.product.id - a.product.id);
+    } else if (sort === "newest") {
+      list.sort((a, b) => {
+        const stockDelta = Number(isInStock(b.product.id)) - Number(isInStock(a.product.id));
+        if (stockDelta !== 0) return stockDelta;
+        return b.product.id - a.product.id;
+      });
     } else {
-      list.sort((a, b) => b.effectivePrice - a.effectivePrice);
+      // "featured": in-stock first -> manually pinned (`sortOrder` ASC) -> newest (`id` DESC)
+      list.sort((a, b) => {
+        const stockDelta = Number(isInStock(b.product.id)) - Number(isInStock(a.product.id));
+        if (stockDelta !== 0) return stockDelta;
+        const aPin = a.product.sortOrder;
+        const bPin = b.product.sortOrder;
+        if (aPin != null && bPin != null) {
+          if (aPin !== bPin) return aPin - bPin;
+        } else if (aPin != null) {
+          return -1;
+        } else if (bPin != null) {
+          return 1;
+        }
+        return b.product.id - a.product.id;
+      });
     }
 
     return list.map(({ product }) => product);

@@ -152,12 +152,15 @@ export const products = pgTable("products", {
   mainCategoryId: integer("main_category_id")
     .notNull()
     .references(() => categories.id),
+  /** Optional manual merchandising rank (1, 2, 3…); null falls back to newest-first (`id DESC`). */
+  sortOrder: integer("sort_order"),
 }, (t) => [
   index("products_store_type_visible_archived_idx").on(t.storeType, t.isVisible, t.isArchived),
   index("products_main_category_id_idx").on(t.mainCategoryId),
   index("products_search_vector_idx").using("gin", t.searchVector),
   index("product_price_idx").on(t.price),
   index("product_sale_price_idx").on(t.salePrice),
+  index("products_store_sort_order_idx").on(t.storeType, t.sortOrder),
 ]);
 
 // Product colors - each color has its own image gallery

@@ -163,6 +163,15 @@ function rethrowDbWithPgMessage(e: unknown): never {
   throw e;
 }
 
+/** 0 = at least one variant has stock > 0, 1 = out of stock (pushed to bottom on default/newest sorts). */
+const productInStockRankSql = sql<number>`CASE WHEN EXISTS (
+  SELECT 1 FROM product_variants v
+  WHERE v.product_id = ${products.id} AND v.stock > 0
+) THEN 0 ELSE 1 END`;
+
+/** 0 = explicitly pinned (`sort_order IS NOT NULL`), 1 = automatic newest-first. */
+const productPinnedRankSql = sql<number>`CASE WHEN ${products.sortOrder} IS NULL THEN 1 ELSE 0 END`;
+
 /** Home “discover” strip: visible products for store + first color image + main category slug. */
 export const getHomeDiscoverProductsWithFirstImage = cache(
   async (storeType: StoreTypeFilter, locale: MosaikLocale) => {
@@ -173,7 +182,12 @@ export const getHomeDiscoverProductsWithFirstImage = cache(
         .where(
           and(eq(products.isVisible, true), eq(products.isArchived, false), eq(products.storeType, storeType)),
         )
-        .orderBy(desc(products.id))
+        .orderBy(
+          asc(productInStockRankSql),
+          asc(productPinnedRankSql),
+          asc(products.sortOrder),
+          desc(products.id),
+        )
         .limit(8)
         .catch((e: unknown) => {
           rethrowDbWithPgMessage(e);
@@ -233,6 +247,7 @@ export const getHomeDiscoverProductsWithFirstImage = cache(
 );
 
 export type ShopListingPriceSort = "price-asc" | "price-desc";
+export type ShopListingSort = "featured" | "newest" | ShopListingPriceSort;
 
 /**
  * PostgreSQL expression aligned with `getProductEffectivePriceNumber` / `getProductDisplayPrice`
@@ -259,7 +274,7 @@ export const getShopProductsForStore = cache(
     storeType: StoreTypeFilter,
     filters: { categorySlug?: string; searchQuery?: string },
     locale: MosaikLocale,
-    options?: { priceSort?: ShopListingPriceSort },
+    options?: { priceSort?: ShopListingPriceSort; sort?: ShopListingSort },
   ) => {
     const baseFilters = await shopListingFilterSql(storeType, {
       categorySlug: filters.categorySlug,
@@ -272,11 +287,24 @@ export const getShopProductsForStore = cache(
       })
       .from(products)
       .where(and(...baseFilters));
-    const rows = await withDbRetry(() =>
-      options?.priceSort === "price-desc"
-        ? base.orderBy(desc(productListingEffectivePriceNumeric), asc(products.id))
-        : base.orderBy(asc(productListingEffectivePriceNumeric), asc(products.id)),
-    );
+    const sortMode: ShopListingSort = options?.sort ?? options?.priceSort ?? "featured";
+    const rows = await withDbRetry(() => {
+      if (sortMode === "price-desc") {
+        return base.orderBy(desc(productListingEffectivePriceNumeric), desc(products.id));
+      }
+      if (sortMode === "price-asc") {
+        return base.orderBy(asc(productListingEffectivePriceNumeric), desc(products.id));
+      }
+      if (sortMode === "newest") {
+        return base.orderBy(asc(productInStockRankSql), desc(products.id));
+      }
+      return base.orderBy(
+        asc(productInStockRankSql),
+        asc(productPinnedRankSql),
+        asc(products.sortOrder),
+        desc(products.id),
+      );
+    });
     return rows.map((row) => withLocalizedProductCopy(row, locale));
   },
 );

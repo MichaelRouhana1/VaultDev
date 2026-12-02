@@ -6,8 +6,8 @@ import { useTranslations } from "next-intl";
 import { Slider } from "@/components/ui/slider";
 import { sortSizes, cn } from "@/lib/utils";
 
-/** Shop listing sort: only price ascending / descending (URL `?sort=price-low` | `price-high`). */
-export type ShopSortOption = "price-low" | "price-high";
+/** Shop listing sort (URL `?sort=featured` | `newest` | `price-low` | `price-high`). Defaults to `featured`. */
+export type ShopSortOption = "featured" | "newest" | "price-low" | "price-high";
 
 /** Search defaults to relevance (name/category, then description, out of stock last). */
 export type SearchSortOption = ShopSortOption | "relevance";
@@ -77,8 +77,14 @@ function SortBySection({
   showRelevanceSort?: boolean;
 }) {
   const t = useTranslations("FilterPanel");
-  const options: { value: SearchSortOption; msg: "sortRelevance" | "sortPriceLowToHigh" | "sortPriceHighToLow" }[] = [
-    ...(showRelevanceSort ? [{ value: "relevance" as const, msg: "sortRelevance" as const }] : []),
+  const options: {
+    value: SearchSortOption;
+    msg: "sortRelevance" | "sortFeatured" | "sortNewest" | "sortPriceLowToHigh" | "sortPriceHighToLow";
+  }[] = [
+    ...(showRelevanceSort
+      ? [{ value: "relevance" as const, msg: "sortRelevance" as const }]
+      : [{ value: "featured" as const, msg: "sortFeatured" as const }]),
+    { value: "newest" as const, msg: "sortNewest" as const },
     { value: "price-low" as const, msg: "sortPriceLowToHigh" as const },
     { value: "price-high" as const, msg: "sortPriceHighToLow" as const },
   ];
@@ -90,9 +96,10 @@ function SortBySection({
           <button
             key={value}
             type="button"
+            aria-pressed={sort === value}
             onClick={() => onSortChange(value)}
             className={cn(
-              "text-left text-xs font-normal uppercase tracking-[0.15em] transition-colors py-0.5",
+              "text-left text-xs font-normal uppercase tracking-[0.15em] transition-colors py-0.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground rounded-sm",
               sort === value ? "text-foreground font-semibold" : "text-muted-foreground hover:text-foreground/80",
             )}
           >

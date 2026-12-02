@@ -64,6 +64,18 @@
   height: 0 !important;
 }
 
+/*
+ * Firefox, and some mobile browsers, paint an img's alt text in the box until the
+ * bitmap arrives. Inside a link that text looks like a stray label or href.
+ * Chrome leaves the box empty (the muted / black placeholder). Keep the alt
+ * attribute for assistive tech; just don't draw it. Sized by CSS or width/height,
+ * so font-size does not collapse the frame.
+ */
+img {
+  color: transparent;
+  font-size: 0;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {

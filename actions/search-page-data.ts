@@ -286,6 +286,7 @@ function cardRowToListingProduct(card: SearchProductCardRow): SearchListingProdu
     isVisible: true,
     storeType: card.storeType,
     mainCategoryId: card.mainCategoryId,
+    sortOrder: null,
     images: card.images,
     categorySlug: card.slug,
     isArchived: false,

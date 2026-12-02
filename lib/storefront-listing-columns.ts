@@ -20,4 +20,5 @@ export const listingProductColumns = {
   isVisible: products.isVisible,
   storeType: products.storeType,
   mainCategoryId: products.mainCategoryId,
+  sortOrder: products.sortOrder,
 } as const;
