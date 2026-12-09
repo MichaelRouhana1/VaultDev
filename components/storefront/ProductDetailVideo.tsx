@@ -75,6 +75,9 @@ function hasEnoughBuffer(video: HTMLVideoElement): boolean {
 
 export interface ProductDetailVideoProps {
   src: string;
+  /** Dedicated frame captured from the video (`products.video_poster_url`), if available. */
+  videoPosterSrc?: string | null;
+  /** Fallback poster (main product photo) when `videoPosterSrc` is null or fails to load. */
   posterSrc?: string;
   name: string;
   onVideoError: () => void;
@@ -101,6 +104,7 @@ export interface ProductDetailVideoProps {
  */
 export function ProductDetailVideo({
   src,
+  videoPosterSrc,
   posterSrc,
   name,
   onVideoError,
@@ -119,6 +123,7 @@ export function ProductDetailVideo({
   const [isDesktop, setIsDesktop] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [constrainedNet, setConstrainedNet] = useState(false);
+  const [customPosterFailed, setCustomPosterFailed] = useState(false);
   const [heroImagesSettled, setHeroImagesSettled] = useState(false);
   const [nearViewport, setNearViewport] = useState(false);
   const [inViewport, setInViewport] = useState(false);
@@ -393,7 +398,17 @@ export function ProductDetailVideo({
     }
   }, []);
 
-  const viewerPosterUrl = posterSrc ? cfImage(productImageSource(posterSrc), { width: 1200 }) : undefined;
+  const customPoster = videoPosterSrc?.trim() || null;
+  const usingCustomPoster = Boolean(customPoster) && !customPosterFailed;
+  const effectivePosterSrc = usingCustomPoster ? customPoster! : posterSrc;
+
+  useEffect(() => {
+    setCustomPosterFailed(false);
+  }, [customPoster]);
+
+  const viewerPosterUrl = effectivePosterSrc
+    ? cfImage(productImageSource(effectivePosterSrc), { width: 1200 })
+    : undefined;
   const showCenterPlayPrompt = (!shouldAttachSource || (!isPlaying && !videoReady)) && deferAutoFetch;
   const isBufferingInView =
     inViewport && shouldAttachSource && !videoReady && !userPaused && !fullscreenOpen;
@@ -404,12 +419,12 @@ export function ProductDetailVideo({
         ref={containerRef}
         className="group/video relative block aspect-[.78] w-full overflow-hidden bg-muted"
       >
-        {posterSrc && (
+        {effectivePosterSrc && (
           <ProductImage
             variant="pdp"
-            key={posterSrc}
-            src={posterSrc}
-            data-gallery-photo={posterSrc}
+            key={effectivePosterSrc}
+            src={effectivePosterSrc}
+            data-gallery-photo={usingCustomPoster ? undefined : effectivePosterSrc}
             alt={name}
             fill
             sizes="min(max(350px, calc((100svh - 56px) * .78), 20vw), 46vw)"
@@ -417,7 +432,7 @@ export function ProductDetailVideo({
               "pointer-events-none select-none object-cover transition-opacity duration-300 motion-reduce:transition-none",
               videoReady ? "opacity-0" : "opacity-100",
             )}
-            onError={onPosterError}
+            onError={usingCustomPoster ? () => setCustomPosterFailed(true) : onPosterError}
           />
         )}
 
@@ -568,7 +583,7 @@ export function ProductDetailVideo({
   );
 }
 
-function ProductVideoViewer({
+export function ProductVideoViewer({
   src,
   posterSrc,
   name,

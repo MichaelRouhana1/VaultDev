@@ -215,40 +215,73 @@ CarouselNext.displayName = "CarouselNext";
 function CarouselDots({
   className,
   variant = "default",
+  videoIndex,
 }: {
   className?: string;
   /** Light dots for use over photography (e.g. mobile PDP). */
   variant?: "default" | "onImage";
+  /** Optional slide index representing a video; renders a tiny play indicator instead of a circle. */
+  videoIndex?: number;
 }) {
   const { scrollSnapList, selectedIndex, scrollTo } = useCarousel();
   if (scrollSnapList.length <= 1) return null;
   const onImage = variant === "onImage";
   return (
     <div
-      className={cn("flex justify-center gap-1.5", !onImage && "mt-3", className)}
+      className={cn("flex items-center justify-center gap-1.5", !onImage && "mt-3", className)}
       role="tablist"
       aria-label="Image gallery pagination"
     >
-      {scrollSnapList.map((_, index) => (
-        <button
-          key={index}
-          type="button"
-          role="tab"
-          aria-selected={index === selectedIndex}
-          aria-label={`Go to image ${index + 1}`}
-          onClick={() => scrollTo(index)}
-          className={cn(
-            "h-1.5 rounded-full transition-all duration-200",
-            onImage
-              ? index === selectedIndex
-                ? "w-4 bg-white shadow-sm"
-                : "w-1.5 bg-white/45 hover:bg-white/75"
-              : index === selectedIndex
-                ? "w-4 bg-foreground"
-                : "w-1.5 bg-muted-foreground/40 hover:bg-muted-foreground/60",
-          )}
-        />
-      ))}
+      {scrollSnapList.map((_, index) => {
+        const isSelected = index === selectedIndex;
+        const isVideo = videoIndex !== undefined && index === videoIndex;
+        if (isVideo) {
+          return (
+            <button
+              key={index}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              aria-label="Go to product video"
+              onClick={() => scrollTo(index)}
+              className={cn(
+                "inline-flex h-2.5 w-3 items-center justify-center transition-opacity duration-200",
+                onImage
+                  ? isSelected
+                    ? "text-white opacity-100 drop-shadow-sm"
+                    : "text-white/55 hover:text-white/85"
+                  : isSelected
+                    ? "text-foreground opacity-100"
+                    : "text-muted-foreground/55 hover:text-muted-foreground",
+              )}
+            >
+              <svg viewBox="0 0 8 9" className="h-2.5 w-2 fill-current" aria-hidden>
+                <path d="M1 1.2v6.6L7.2 4.5 1 1.2z" />
+              </svg>
+            </button>
+          );
+        }
+        return (
+          <button
+            key={index}
+            type="button"
+            role="tab"
+            aria-selected={isSelected}
+            aria-label={`Go to image ${index + 1}`}
+            onClick={() => scrollTo(index)}
+            className={cn(
+              "h-1.5 rounded-full transition-all duration-200",
+              onImage
+                ? isSelected
+                  ? "w-4 bg-white shadow-sm"
+                  : "w-1.5 bg-white/45 hover:bg-white/75"
+                : isSelected
+                  ? "w-4 bg-foreground"
+                  : "w-1.5 bg-muted-foreground/40 hover:bg-muted-foreground/60",
+            )}
+          />
+        );
+      })}
     </div>
   );
 }

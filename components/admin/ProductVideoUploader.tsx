@@ -5,6 +5,7 @@ import { useDropzone, type FileRejection } from "react-dropzone";
 import { Film, Replace, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { productVideoSource } from "@/lib/cf-image";
+import { extractVideoPoster } from "@/lib/extract-video-poster";
 import { cn } from "@/lib/utils";
 import {
   MAX_VIDEO_UPLOAD_BYTES,
@@ -32,9 +33,14 @@ function formatDuration(seconds: number): string {
 export interface ProductVideoUploaderProps {
   /** Persisted R2 video URL (edit form) or null if none / removed. */
   existingUrl?: string | null;
+  /** Persisted R2 video poster URL (edit form) or null if none. */
+  existingPosterUrl?: string | null;
   /** Newly staged local video File waiting to upload on submit. */
   videoFile: File | null;
+  /** Newly generated local JPEG poster File extracted from `videoFile`. */
+  posterFile?: File | null;
   onSelectFile: (file: File) => void;
+  onPosterReady?: (poster: File | null) => void;
   onRemove: () => void;
   /** 0–100 while uploading to R2 during submit; null when idle. */
   uploadProgress?: number | null;
@@ -43,18 +49,39 @@ export interface ProductVideoUploaderProps {
 
 export function ProductVideoUploader({
   existingUrl = null,
+  existingPosterUrl = null,
   videoFile,
+  posterFile = null,
   onSelectFile,
+  onPosterReady,
   onRemove,
   uploadProgress = null,
   disabled = false,
 }: ProductVideoUploaderProps) {
   const [rejectionError, setRejectionError] = useState<string | null>(null);
+  const [extractingPoster, setExtractingPoster] = useState(false);
   const [videoMeta, setVideoMeta] = useState<{
     width: number;
     height: number;
     duration: number;
   } | null>(null);
+
+  useEffect(() => {
+    if (!videoFile || !onPosterReady) {
+      setExtractingPoster(false);
+      return;
+    }
+    let cancelled = false;
+    setExtractingPoster(true);
+    void extractVideoPoster(videoFile).then((poster) => {
+      if (cancelled) return;
+      setExtractingPoster(false);
+      onPosterReady(poster);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [videoFile, onPosterReady]);
 
   const localPreviewUrl = useMemo(() => {
     if (!videoFile) return null;
@@ -200,6 +227,13 @@ export function ProductVideoUploader({
                     </>
                   )}
                   <span>{videoFile ? "Ready to upload on save" : "Hosted on R2"}</span>
+                  {extractingPoster ? (
+                    <span>Capturing poster frame…</span>
+                  ) : posterFile ? (
+                    <span>Poster frame ready</span>
+                  ) : existingPosterUrl ? (
+                    <span>Poster saved</span>
+                  ) : null}
                 </div>
 
                 {isLarge && (

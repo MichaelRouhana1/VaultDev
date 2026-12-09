@@ -13,6 +13,7 @@ import {
   variantOptionValues,
 } from "@/db/schema";
 import {
+  parseOptionalTrustedR2ImageUrlFromForm,
   parseOptionalTrustedR2VideoUrlFromForm,
   parseTrustedR2ImageUrlArrayFromFormKey,
 } from "@/lib/parse-trusted-r2-image-urls";
@@ -201,6 +202,12 @@ export async function createProduct(formData: FormData): Promise<{ success?: boo
   }
   const videoUrl = videoUrlParsed.url;
 
+  const videoPosterParsed = parseOptionalTrustedR2ImageUrlFromForm(formData, "videoPosterUrl");
+  if (!videoPosterParsed.ok) {
+    return { success: false, error: videoPosterParsed.error };
+  }
+  const videoPosterUrl = videoUrl ? videoPosterParsed.url : null;
+
   const colorEntries: Array<{
     name: string;
     hexCode: string | null;
@@ -251,6 +258,7 @@ export async function createProduct(formData: FormData): Promise<{ success?: boo
         color: mergedColors[0]?.name ?? null,
         isVisible,
         videoUrl,
+        videoPosterUrl,
       })
       .returning({ id: products.id });
 

@@ -14,6 +14,7 @@ import {
   variantOptionValues,
 } from "@/db/schema";
 import {
+  parseOptionalTrustedR2ImageUrlFromForm,
   parseOptionalTrustedR2VideoUrlFromForm,
   parseTrustedR2ImageUrlArray,
   parseTrustedR2ImageUrlArrayFromFormKey,
@@ -94,7 +95,11 @@ export async function updateProduct(
   const { userId } = gate;
 
   const [existingProduct] = await db
-    .select({ id: products.id, videoUrl: products.videoUrl })
+    .select({
+      id: products.id,
+      videoUrl: products.videoUrl,
+      videoPosterUrl: products.videoPosterUrl,
+    })
     .from(products)
     .where(eq(products.id, validProductId))
     .limit(1);
@@ -102,6 +107,7 @@ export async function updateProduct(
     return { success: false, error: "Product not found" };
   }
   const previousVideoUrl = existingProduct.videoUrl ?? null;
+  const previousVideoPosterUrl = existingProduct.videoPosterUrl ?? null;
 
   const {
     name,
@@ -222,6 +228,12 @@ export async function updateProduct(
   }
   const videoUrl = videoUrlParsed.url;
 
+  const videoPosterParsed = parseOptionalTrustedR2ImageUrlFromForm(formData, "videoPosterUrl");
+  if (!videoPosterParsed.ok) {
+    return { success: false, error: videoPosterParsed.error };
+  }
+  const videoPosterUrl = videoUrl ? videoPosterParsed.url : null;
+
   type ColorEntry = {
     existingId: number | null;
     name: string;
@@ -303,6 +315,7 @@ export async function updateProduct(
           color: mergedColors[0]?.name ?? null,
           isVisible,
           videoUrl,
+          videoPosterUrl,
         })
         .where(eq(products.id, validProductId));
 
@@ -571,6 +584,9 @@ export async function updateProduct(
 
   if (previousVideoUrl && previousVideoUrl !== videoUrl) {
     void deleteFromR2(previousVideoUrl);
+  }
+  if (previousVideoPosterUrl && previousVideoPosterUrl !== videoPosterUrl) {
+    void deleteFromR2(previousVideoPosterUrl);
   }
 
   const afterStockBySku = new Map<string, number>();

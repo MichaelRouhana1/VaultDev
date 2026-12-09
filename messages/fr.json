@@ -487,7 +487,8 @@
     "unmuteVideo": "Activer le son",
     "seekVideo": "Avancer ou reculer la vidéo",
     "enterFullscreen": "Plein écran",
-    "exitFullscreen": "Quitter le plein écran"
+    "exitFullscreen": "Quitter le plein écran",
+    "jumpToVideo": "Voir la vidéo du produit"
   },
   "PrivacyPage": {
     "metaTitle": "Politique de confidentialité — Vault",

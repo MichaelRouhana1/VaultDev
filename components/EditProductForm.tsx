@@ -37,6 +37,7 @@ import { buildOptionCombos, comboKey } from "@/lib/product-variant-matrix";
 import { movePhotoByIndex } from "@/lib/photo-grid-geometry";
 import { uploadImageFileViaPresign } from "@/lib/upload-image-presigned-client";
 import { uploadVideoFileViaPresign } from "@/lib/upload-video-presigned-client";
+import { extractVideoPoster } from "@/lib/extract-video-poster";
 import type { Product, ProductColor } from "@/db/schema";
 import type { ProductFormCategoryTree } from "@/actions/categories";
 import type { AttributeWithValues } from "@/actions/attributes";
@@ -50,7 +51,14 @@ type OptionDraft = { id: string; name: string; valuesText: string };
 
 type DeleteUndoToast =
   | { id: string; kind: "image"; colorId: string | number; index: number; item: ColorImageItem }
-  | { id: string; kind: "video"; previousExistingUrl: string | null; previousFile: File | null };
+  | {
+      id: string;
+      kind: "video";
+      previousExistingUrl: string | null;
+      previousExistingPosterUrl: string | null;
+      previousFile: File | null;
+      previousPosterFile: File | null;
+    };
 
 function readUncontrolledFormSnapshot(form: HTMLFormElement): string {
   const fd = new FormData(form);
@@ -202,7 +210,11 @@ export function EditProductForm({
 
   const [colorsState, setColorsState] = useState<ColorEntry[]>(() => buildInitialColors(colors, product));
   const [existingVideoUrl, setExistingVideoUrl] = useState<string | null>(product.videoUrl ?? null);
+  const [existingVideoPosterUrl, setExistingVideoPosterUrl] = useState<string | null>(
+    product.videoPosterUrl ?? null,
+  );
   const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoPosterFile, setVideoPosterFile] = useState<File | null>(null);
   const [videoUploadProgress, setVideoUploadProgress] = useState<number | null>(null);
   const [deleteToasts, setDeleteToasts] = useState<DeleteUndoToast[]>([]);
   const [state, setState] = useState<{ error?: string } | null>(null);
@@ -400,16 +412,22 @@ export function EditProductForm({
   const handleRemoveVideo = () => {
     if (!existingVideoUrl && !videoFile) return;
     const prevExisting = existingVideoUrl;
+    const prevExistingPoster = existingVideoPosterUrl;
     const prevFile = videoFile;
+    const prevPoster = videoPosterFile;
     setVideoFile(null);
+    setVideoPosterFile(null);
     setExistingVideoUrl(null);
+    setExistingVideoPosterUrl(null);
     setDeleteToasts((prev) => [
       ...prev,
       {
         id: crypto.randomUUID(),
         kind: "video",
         previousExistingUrl: prevExisting,
+        previousExistingPosterUrl: prevExistingPoster,
         previousFile: prevFile,
+        previousPosterFile: prevPoster,
       },
     ]);
   };
@@ -428,7 +446,9 @@ export function EditProductForm({
       );
     } else if (toastItem.kind === "video") {
       setExistingVideoUrl(toastItem.previousExistingUrl);
+      setExistingVideoPosterUrl(toastItem.previousExistingPosterUrl);
       setVideoFile(toastItem.previousFile);
+      setVideoPosterFile(toastItem.previousPosterFile);
     }
   };
 
@@ -569,8 +589,21 @@ export function EditProductForm({
           return;
         }
         formData.set("videoUrl", videoUp.publicUrl);
+
+        const posterToUpload = videoPosterFile ?? (await extractVideoPoster(videoFile));
+        if (posterToUpload) {
+          const posterUp = await uploadImageFileViaPresign(posterToUpload, "product-images");
+          if (!("error" in posterUp)) {
+            formData.set("videoPosterUrl", posterUp.publicUrl);
+          } else {
+            formData.set("videoPosterUrl", "");
+          }
+        } else {
+          formData.set("videoPosterUrl", "");
+        }
       } else {
         formData.set("videoUrl", existingVideoUrl ?? "");
+        formData.set("videoPosterUrl", existingVideoUrl ? (existingVideoPosterUrl ?? "") : "");
       }
 
       if (hasVariants) {
@@ -790,8 +823,14 @@ export function EditProductForm({
 
           <ProductVideoUploader
             existingUrl={existingVideoUrl}
+            existingPosterUrl={existingVideoPosterUrl}
             videoFile={videoFile}
-            onSelectFile={setVideoFile}
+            posterFile={videoPosterFile}
+            onSelectFile={(file) => {
+              setVideoFile(file);
+              setVideoPosterFile(null);
+            }}
+            onPosterReady={setVideoPosterFile}
             onRemove={handleRemoveVideo}
             uploadProgress={videoUploadProgress}
             disabled={isPending}

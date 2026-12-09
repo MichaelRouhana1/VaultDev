@@ -156,6 +156,8 @@ export const products = pgTable("products", {
   sortOrder: integer("sort_order"),
   /** Optional product video URL stored in R2 (`product-videos/...`); shown on desktop PDP below carousel. */
   videoUrl: text("video_url"),
+  /** Optional 2:3 JPEG poster frame captured from the product video (`product-images/...`). */
+  videoPosterUrl: text("video_poster_url"),
 }, (t) => [
   index("products_store_type_visible_archived_idx").on(t.storeType, t.isVisible, t.isArchived),
   index("products_main_category_id_idx").on(t.mainCategoryId),

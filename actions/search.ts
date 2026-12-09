@@ -38,6 +38,7 @@ type ListingSelectRow = {
   mainCategoryId: number;
   sortOrder: number | null;
   videoUrl: string | null;
+  videoPosterUrl: string | null;
 };
 
 export type SearchProductRow = ReturnType<typeof withLocalizedProductCopy<ListingSelectRow>>;

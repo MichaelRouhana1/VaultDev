@@ -23,7 +23,8 @@ import { useProductDetail, type ProductDetailProps } from "@/components/storefro
 import { WishlistBookmarkIcon } from "@/components/WishlistBookmarkIcon";
 import { useProductStickyBuybar } from "@/components/storefront/useProductStickyBuybar";
 import type { EmblaOptionsType } from "embla-carousel";
-import { ChevronLeft, Search, ShoppingBag, User } from "lucide-react";
+import { ChevronLeft, Play, Search, ShoppingBag, User, Volume2, VolumeX } from "lucide-react";
+import { MobileProductVideoSlide } from "@/components/storefront/MobileProductVideoSlide";
 import {
   MobilePhotoZoom,
   type MobileZoomApi,
@@ -76,6 +77,11 @@ export function OldProductDetailClient({
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches,
   );
+  const [mobileVideoErrorSrc, setMobileVideoErrorSrc] = useState<string | null>(null);
+  const [mobileVideoPrimed, setMobileVideoPrimed] = useState(false);
+  const [mobileVideoMuted, setMobileVideoMuted] = useState(true);
+  const [mobileVideoFullscreen, setMobileVideoFullscreen] = useState(false);
+  const [mobileSelectedSlide, setMobileSelectedSlide] = useState(0);
   const mobileGalleryRef = useRef<HTMLDivElement>(null);
   const mobileZoomApi = useRef<MobileZoomApi | null>(null);
   const mobileZoomQueue = useRef<ZoomTouchOp[]>([]);
@@ -93,18 +99,74 @@ export function OldProductDetailClient({
     setImageErrors({});
   }
 
+  const productVideoUrl = product.videoUrl?.trim() || null;
+  const hasMobileVideo = Boolean(productVideoUrl) && mobileVideoErrorSrc !== productVideoUrl;
+
+  const mobileSlides = useMemo(() => {
+    const photoSlides: Array<{ kind: "photo"; url: string; photoIndex: number }> = [];
+    for (let idx = 0; idx < imageUrls.length; idx++) {
+      if (imageErrors[idx]) continue;
+      photoSlides.push({ kind: "photo", url: imageUrls[idx]!, photoIndex: idx });
+    }
+    if (!hasMobileVideo || !productVideoUrl) {
+      return photoSlides;
+    }
+    const videoSlide = { kind: "video" as const, url: productVideoUrl };
+    if (photoSlides.length === 0) return [videoSlide];
+    // Slide 1 = main photo (instant LCP), Slide 2 = product video, Slides 3+ = remaining photos.
+    return [photoSlides[0]!, videoSlide, ...photoSlides.slice(1)];
+  }, [imageUrls, imageErrors, hasMobileVideo, productVideoUrl]);
+
+  const videoSlideIndex = useMemo(
+    () => mobileSlides.findIndex((slide) => slide.kind === "video"),
+    [mobileSlides],
+  );
+  const mobilePosterSrc = useMemo(() => {
+    const firstPhoto = mobileSlides.find((s) => s.kind === "photo");
+    return firstPhoto?.url;
+  }, [mobileSlides]);
+  const mobileSlidesRef = useRef(mobileSlides);
+  mobileSlidesRef.current = mobileSlides;
+
+  // Reset mobile video priming when navigating to a different product / video.
+  useEffect(() => {
+    setMobileVideoPrimed(false);
+    setMobileVideoFullscreen(false);
+    setMobileSelectedSlide(0);
+  }, [product.id, productVideoUrl]);
+
   const mobileCarouselOpts = useMemo<EmblaOptionsType>(
     () => ({
       align: "start",
       containScroll: "trimSnaps",
-      loop: imageUrls.length > 1,
+      loop: mobileSlides.length > 1,
     }),
-    [imageUrls.length]
+    [mobileSlides.length]
   );
 
   useEffect(() => {
     carouselApi?.scrollTo(0);
+    setMobileSelectedSlide(0);
   }, [selectedColor?.id, imageUrls.length, carouselApi]);
+
+  useEffect(() => {
+    if (!carouselApi) return;
+    const syncSelected = () => {
+      setMobileSelectedSlide(carouselApi.selectedScrollSnap());
+    };
+    const onPointerDown = () => {
+      setMobileVideoPrimed(true);
+    };
+    syncSelected();
+    carouselApi.on("select", syncSelected);
+    carouselApi.on("reInit", syncSelected);
+    carouselApi.on("pointerDown", onPointerDown);
+    return () => {
+      carouselApi.off("select", syncSelected);
+      carouselApi.off("reInit", syncSelected);
+      carouselApi.off("pointerDown", onPointerDown);
+    };
+  }, [carouselApi]);
 
   useEffect(() => {
     setStickyBuyPhase("summary");
@@ -216,7 +278,7 @@ export function OldProductDetailClient({
     };
     const start = (event: TouchEvent) => {
       if (event.touches.length < 2) return;
-      if ((event.target as Element | null)?.closest?.("button, a")) return;
+      if ((event.target as Element | null)?.closest?.("button, a, [data-video-slide]")) return;
       event.preventDefault();
       event.stopPropagation();
       ignoreGalleryClick.current = true;
@@ -228,7 +290,17 @@ export function OldProductDetailClient({
         const slide = (event.target as Element | null)?.closest?.("[data-photo-index]");
         const raw = slide?.getAttribute("data-photo-index");
         const parsed = raw == null ? Number.NaN : Number(raw);
-        openLightboxRef.current(Number.isFinite(parsed) ? parsed : carouselApiRef.current?.selectedScrollSnap() ?? 0);
+        let photoIdx: number | null = Number.isFinite(parsed) ? parsed : null;
+        if (photoIdx === null) {
+          const snap = carouselApiRef.current?.selectedScrollSnap() ?? 0;
+          const activeSlide = mobileSlidesRef.current[snap];
+          if (activeSlide?.kind === "photo") photoIdx = activeSlide.photoIndex;
+        }
+        if (photoIdx === null) {
+          handoff = false;
+          return;
+        }
+        openLightboxRef.current(photoIdx);
       }
       send("start", pointsOf(event.touches));
     };
@@ -358,7 +430,8 @@ export function OldProductDetailClient({
       : null;
 
   const stickyThumbSrc = imageUrls[0] && !imageErrors[0] ? imageUrls[0] : null;
-  const showStickyBuyBar = similarProducts.length > 0 && similarSectionInView && !lightboxOpen;
+  const showStickyBuyBar =
+    similarProducts.length > 0 && similarSectionInView && !lightboxOpen && !mobileVideoFullscreen;
 
   useProductStickyBuybar(stickyBuyBarRef, showStickyBuyBar, renderDesktop ? "(max-width: 767px)" : undefined);
 
@@ -412,12 +485,45 @@ export function OldProductDetailClient({
               </button>
             </div>
           </div>
-          <Carousel setApi={setCarouselApi} opts={mobileCarouselOpts} className="relative z-0 w-full min-w-0">
+          <Carousel
+            setApi={setCarouselApi}
+            opts={mobileCarouselOpts}
+            onPointerDownCapture={(event) => {
+              if (!hasMobileVideo || mobileVideoPrimed) return;
+              if ((event.target as Element | null)?.closest?.("[data-no-video-prime]")) return;
+              setMobileVideoPrimed(true);
+            }}
+            onTouchStartCapture={(event) => {
+              if (!hasMobileVideo || mobileVideoPrimed) return;
+              if ((event.target as Element | null)?.closest?.("[data-no-video-prime]")) return;
+              setMobileVideoPrimed(true);
+            }}
+            className="relative z-0 w-full min-w-0"
+          >
             <CarouselContent>
-              {imageUrls.map((url, idx) => {
-                if (imageErrors[idx]) return null;
+              {mobileSlides.map((slide, slideIdx) => {
+                if (slide.kind === "video") {
+                  return (
+                    <CarouselItem key="product-video" className="min-w-0 max-w-full shrink-0 grow-0 basis-full">
+                      <MobileProductVideoSlide
+                        src={slide.url}
+                        videoPosterSrc={product.videoPosterUrl}
+                        fallbackPosterSrc={mobilePosterSrc}
+                        name={product.name}
+                        isMobile={isMobile}
+                        primed={mobileVideoPrimed}
+                        active={mobileSelectedSlide === slideIdx}
+                        muted={mobileVideoMuted}
+                        onMutedChange={setMobileVideoMuted}
+                        onVideoError={() => setMobileVideoErrorSrc(slide.url)}
+                        onFullscreenChange={setMobileVideoFullscreen}
+                      />
+                    </CarouselItem>
+                  );
+                }
+                const idx = slide.photoIndex;
                 return (
-                  <CarouselItem key={idx} data-photo-index={idx} className="min-w-0 max-w-full shrink-0 grow-0 basis-full">
+                  <CarouselItem key={`photo-${idx}`} data-photo-index={idx} className="min-w-0 max-w-full shrink-0 grow-0 basis-full">
                     <div
                       className="relative aspect-[2/3] w-full cursor-pointer overflow-hidden bg-muted"
                       onClick={() => {
@@ -434,8 +540,10 @@ export function OldProductDetailClient({
                     >
                       <ProductImage
                         variant="pdp"
-                        src={url}
-                        data-gallery-photo={url}
+                        src={slide.url}
+                        loading={slideIdx === 0 ? "eager" : "lazy"}
+                        fetchPriority={slideIdx === 0 ? "high" : undefined}
+                        data-gallery-photo={slide.url}
                         alt={product.description ? `${product.name} - ${product.description}` : product.name}
                         fill
                         className="object-cover"
@@ -448,12 +556,54 @@ export function OldProductDetailClient({
               })}
             </CarouselContent>
             <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[15] flex items-end justify-between gap-2 bg-gradient-to-t from-black/55 via-black/15 to-transparent px-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pt-14">
-              <span className="h-10 w-10 shrink-0" aria-hidden />
+              {hasMobileVideo && videoSlideIndex >= 0 ? (
+                mobileSelectedSlide === videoSlideIndex ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setMobileVideoMuted((m) => !m);
+                    }}
+                    className={cn(navIconPill, "pointer-events-auto shrink-0")}
+                    aria-label={mobileVideoMuted ? t("unmuteVideo") : t("muteVideo")}
+                    title={mobileVideoMuted ? t("unmuteVideo") : t("muteVideo")}
+                  >
+                    {mobileVideoMuted ? (
+                      <VolumeX className="h-4 w-4" aria-hidden />
+                    ) : (
+                      <Volume2 className="h-4 w-4" aria-hidden />
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setMobileVideoPrimed(true);
+                      carouselApi?.scrollTo(videoSlideIndex);
+                    }}
+                    className={cn(navIconPill, "pointer-events-auto shrink-0")}
+                    aria-label={t("jumpToVideo")}
+                    title={t("jumpToVideo")}
+                  >
+                    <Play className="ms-0.5 h-4 w-4 fill-current" aria-hidden />
+                  </button>
+                )
+              ) : (
+                <span className="h-10 w-10 shrink-0" aria-hidden />
+              )}
               <div className="pointer-events-auto flex min-w-0 flex-1 justify-center">
-                <CarouselDots variant="onImage" className="mt-0" />
+                <CarouselDots
+                  variant="onImage"
+                  className="mt-0"
+                  videoIndex={hasMobileVideo && videoSlideIndex >= 0 ? videoSlideIndex : undefined}
+                />
               </div>
               <button
                 type="button"
+                data-no-video-prime="true"
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();

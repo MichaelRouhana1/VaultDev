@@ -10,7 +10,7 @@
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "npx tsx scripts/migrate-category-slug.ts",
-    "db:migrate:all": "npx tsx scripts/migrate-category-slug.ts && npx tsx scripts/migrate-hero-images.ts && npx tsx scripts/migrate-lookbook.ts && npx tsx scripts/migrate-sale-price.ts && npx tsx scripts/migrate-section-settings.ts && npx tsx scripts/migrate-product-categories.ts && npx tsx scripts/migrate-product-colors.ts && npx tsx scripts/migrate-audit-logs.ts && npx tsx scripts/migrate-notifications.ts && npx tsx scripts/migrate-order-activation.ts && npx tsx scripts/migrate-order-number.ts && npx tsx scripts/migrate-inventory-settings.ts && npx tsx scripts/migrate-promo-per-customer.ts",
+    "db:migrate:all": "npx tsx scripts/migrate-category-slug.ts && npx tsx scripts/migrate-hero-images.ts && npx tsx scripts/migrate-lookbook.ts && npx tsx scripts/migrate-sale-price.ts && npx tsx scripts/migrate-section-settings.ts && npx tsx scripts/migrate-product-categories.ts && npx tsx scripts/migrate-product-colors.ts && npx tsx scripts/migrate-audit-logs.ts && npx tsx scripts/migrate-notifications.ts && npx tsx scripts/migrate-order-activation.ts && npx tsx scripts/migrate-order-number.ts && npx tsx scripts/migrate-inventory-settings.ts && npx tsx scripts/migrate-promo-per-customer.ts && npx tsx scripts/migrate-product-sort-order.ts && npx tsx scripts/migrate-product-video.ts && npx tsx scripts/migrate-product-video-poster.ts",
     "db:migrate:search": "npx tsx scripts/migrate-product-search-vector.ts",
     "db:migrate:landing": "npx tsx scripts/migrate-landing-images.ts",
     "db:migrate:audit": "npx tsx scripts/migrate-audit-logs.ts",
@@ -25,7 +25,9 @@
     "db:migrate:mobile-image-urls": "npx tsx scripts/migrate-mobile-image-url-columns.ts",
     "db:migrate:women": "npx tsx scripts/migrate-women.ts",
     "db:migrate:product-sort-order": "npx tsx scripts/migrate-product-sort-order.ts",
-    "db:migrate:product-video": "npx tsx scripts/migrate-product-video.ts"
+    "db:migrate:product-video": "npx tsx scripts/migrate-product-video.ts",
+    "db:migrate:product-video-poster": "npx tsx scripts/migrate-product-video-poster.ts",
+    "db:backfill:video-posters": "npx tsx scripts/backfill-product-video-posters.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1010.0",

@@ -35,6 +35,7 @@ import { buildOptionCombos, comboKey } from "@/lib/product-variant-matrix";
 import { movePhotoByIndex } from "@/lib/photo-grid-geometry";
 import { uploadImageFileViaPresign } from "@/lib/upload-image-presigned-client";
 import { uploadVideoFileViaPresign } from "@/lib/upload-video-presigned-client";
+import { extractVideoPoster } from "@/lib/extract-video-poster";
 import type { ProductFormCategoryTree } from "@/actions/categories";
 import type { ListingStore } from "@/lib/store-scope";
 import type { AttributeWithValues } from "@/actions/attributes";
@@ -48,7 +49,7 @@ type OptionDraft = { id: string; name: string; valuesText: string };
 
 type CreateDeleteUndoToast =
   | { id: string; kind: "image"; colorId: string | number; index: number; item: ColorImageItem }
-  | { id: string; kind: "video"; previousFile: File };
+  | { id: string; kind: "video"; previousFile: File; previousPosterFile: File | null };
 
 function parseValuesFromText(text: string): string[] {
   const raw = text
@@ -98,6 +99,7 @@ export function CreateProductForm({
 
   const [colors, setColors] = useState<ColorEntry[]>([]);
   const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoPosterFile, setVideoPosterFile] = useState<File | null>(null);
   const [videoUploadProgress, setVideoUploadProgress] = useState<number | null>(null);
   const [deleteToasts, setDeleteToasts] = useState<CreateDeleteUndoToast[]>([]);
   const [state, setState] = useState<{ error?: string; productId?: number } | null>(null);
@@ -210,10 +212,12 @@ export function CreateProductForm({
   const handleRemoveVideo = () => {
     if (!videoFile) return;
     const prevFile = videoFile;
+    const prevPoster = videoPosterFile;
     setVideoFile(null);
+    setVideoPosterFile(null);
     setDeleteToasts((prev) => [
       ...prev,
-      { id: crypto.randomUUID(), kind: "video", previousFile: prevFile },
+      { id: crypto.randomUUID(), kind: "video", previousFile: prevFile, previousPosterFile: prevPoster },
     ]);
   };
 
@@ -231,6 +235,7 @@ export function CreateProductForm({
       );
     } else if (toastItem.kind === "video") {
       setVideoFile(toastItem.previousFile);
+      setVideoPosterFile(toastItem.previousPosterFile);
     }
   };
 
@@ -372,8 +377,17 @@ export function CreateProductForm({
           return;
         }
         formData.set("videoUrl", videoUp.publicUrl);
+
+        const posterToUpload = videoPosterFile ?? (await extractVideoPoster(videoFile));
+        if (posterToUpload) {
+          const posterUp = await uploadImageFileViaPresign(posterToUpload, "product-images");
+          if (!("error" in posterUp)) {
+            formData.set("videoPosterUrl", posterUp.publicUrl);
+          }
+        }
       } else {
         formData.set("videoUrl", "");
+        formData.set("videoPosterUrl", "");
       }
 
       if (hasVariants) {
@@ -579,7 +593,12 @@ export function CreateProductForm({
 
           <ProductVideoUploader
             videoFile={videoFile}
-            onSelectFile={setVideoFile}
+            posterFile={videoPosterFile}
+            onSelectFile={(file) => {
+              setVideoFile(file);
+              setVideoPosterFile(null);
+            }}
+            onPosterReady={setVideoPosterFile}
             onRemove={handleRemoveVideo}
             uploadProgress={videoUploadProgress}
             disabled={isPending}

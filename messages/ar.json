@@ -487,7 +487,8 @@
     "unmuteVideo": "تشغيل الصوت",
     "seekVideo": "تقديم أو ترجيع الفيديو",
     "enterFullscreen": "ملء الشاشة",
-    "exitFullscreen": "الخروج من ملء الشاشة"
+    "exitFullscreen": "الخروج من ملء الشاشة",
+    "jumpToVideo": "مشاهدة فيديو المنتج"
   },
   "PrivacyPage": {
     "metaTitle": "سياسة الخصوصية — Vault",

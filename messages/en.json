@@ -487,7 +487,8 @@
     "unmuteVideo": "Unmute video",
     "seekVideo": "Seek video timeline",
     "enterFullscreen": "Enter full screen",
-    "exitFullscreen": "Exit full screen"
+    "exitFullscreen": "Exit full screen",
+    "jumpToVideo": "Watch product video"
   },
   "PrivacyPage": {
     "metaTitle": "Privacy Policy — Vault",

@@ -309,6 +309,7 @@ function NewProductDetailDesktop({
         {hasDesktopVideo && productVideoUrl ? (
           <ProductDetailVideo
             src={productVideoUrl}
+            videoPosterSrc={product.videoPosterUrl}
             posterSrc={mainPhoto?.src}
             name={product.name}
             onVideoError={() => setVideoErrorSrc(productVideoUrl)}
