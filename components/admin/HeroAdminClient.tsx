@@ -70,8 +70,12 @@ export function HeroAdminClient({ images: initialImages, initialStoreType }: Her
         const file = await ensureBrowserDisplayableImage(acceptedFiles[0]);
         const url = URL.createObjectURL(file);
         setCropFile({ file, objectUrl: url });
-      } catch {
-        toast.error("Could not load image. For HEIC/HEIF, try again or use JPEG or PNG.");
+      } catch (err) {
+        toast.error(
+          err instanceof Error && err.message
+            ? err.message
+            : "This photo format couldn't be converted. Please upload a JPEG or PNG.",
+        );
       }
     })();
   }, []);

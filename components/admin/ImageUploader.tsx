@@ -146,8 +146,12 @@ export function ImageUploader({
       try {
         const file = await ensureBrowserDisplayableImage(next);
         setCropPending({ file, objectUrl: URL.createObjectURL(file) });
-      } catch {
-        toast.error("Could not load image. For HEIC/HEIF, try again or use JPEG or PNG.");
+      } catch (err) {
+        toast.error(
+          err instanceof Error && err.message
+            ? err.message
+            : "This photo format couldn't be converted. Please upload a JPEG or PNG.",
+        );
         processNextInQueue();
       }
     })();

@@ -1,31 +1,30 @@
 "use server";
 
-import convert from "heic-convert";
-import { MAX_IMAGE_UPLOAD_BYTES } from "@/lib/image-upload-limits";
-import { requireAdmin } from "@/lib/security";
+import { convertHeicBufferToJpegBase64, type HeicServerConvertResult } from "@/lib/heic-server-convert";
+import {
+  HEIC_CONVERSION_ERROR_MESSAGE,
+  MAX_HEIC_SERVER_FALLBACK_BYTES,
+} from "@/lib/image-upload-limits";
+import { requireAdminAction } from "@/lib/security";
 
-const MAX_BYTES = MAX_IMAGE_UPLOAD_BYTES;
+/**
+ * Admin-only: decode HEIC/HEIF to a resized JPEG (<= 2560px long edge, quality 82)
+ * when both native browser decode and heic2any fail.
+ * Guarded to <= 3 MB input and <= 4 MB base64 output to stay under Vercel's 4.5 MB limit.
+ */
+export async function convertHeicToJpegServer(file: File): Promise<HeicServerConvertResult> {
+  const gate = await requireAdminAction();
+  if (!gate.authorized) return { error: gate.response.error };
 
-/** Admin-only: decode HEIC/HEIF to JPEG bytes (fallback when browser heic2any fails). */
-export async function convertHeicToJpegServer(
-  file: File
-): Promise<{ base64: string } | { error: string }> {
-  await requireAdmin();
-
-  if (!file?.size) return { error: "No file provided" };
-  if (file.size > MAX_BYTES) return { error: `File too large (max ${Math.round(MAX_BYTES / (1024 * 1024))}MB)` };
+  if (!file?.size || file.size > MAX_HEIC_SERVER_FALLBACK_BYTES) {
+    return { error: HEIC_CONVERSION_ERROR_MESSAGE };
+  }
 
   try {
-    // heic-decode uses spread on buffer slices; plain ArrayBuffer is not iterable — use Buffer.
     const buffer = Buffer.from(await file.arrayBuffer());
-    const output = await convert({
-      buffer: buffer as unknown as ArrayBuffer,
-      format: "JPEG",
-      quality: 0.92,
-    });
-    return { base64: Buffer.from(output).toString("base64") };
+    return await convertHeicBufferToJpegBase64(buffer);
   } catch (err) {
     console.error("convertHeicToJpegServer failed:", err);
-    return { error: "Could not convert HEIC on server." };
+    return { error: HEIC_CONVERSION_ERROR_MESSAGE };
   }
 }

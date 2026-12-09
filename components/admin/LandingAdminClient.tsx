@@ -120,8 +120,12 @@ export function LandingAdminClient({ images, genderImages }: LandingAdminClientP
         const file = await ensureBrowserDisplayableImage(raw);
         const url = URL.createObjectURL(file);
         setCropFile({ file, objectUrl: url, slot });
-      } catch {
-        toast.error("Could not load image. For HEIC/HEIF, try again or use JPEG or PNG.");
+      } catch (err) {
+        toast.error(
+          err instanceof Error && err.message
+            ? err.message
+            : "This photo format couldn't be converted. Please upload a JPEG or PNG.",
+        );
       }
     })();
   }, []);
