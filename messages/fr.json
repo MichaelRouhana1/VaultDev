@@ -478,7 +478,16 @@
     "colorToggleMore": "+{count}",
     "mobileBackAria": "Retour",
     "mobileSearchShopAria": "Parcourir la boutique",
-    "mobileAccountAria": "Compte"
+    "mobileAccountAria": "Compte",
+    "productVideoAria": "Vidéo produit pour {name}",
+    "viewFullVideo": "Regarder la vidéo en plein écran",
+    "playVideo": "Lire la vidéo",
+    "pauseVideo": "Mettre la vidéo en pause",
+    "muteVideo": "Couper le son",
+    "unmuteVideo": "Activer le son",
+    "seekVideo": "Avancer ou reculer la vidéo",
+    "enterFullscreen": "Plein écran",
+    "exitFullscreen": "Quitter le plein écran"
   },
   "PrivacyPage": {
     "metaTitle": "Politique de confidentialité — Vault",

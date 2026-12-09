@@ -1,6 +1,7 @@
 import { PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { canonicalImageMimeFromExt, validateUploadFile } from "@/lib/security";
 import { getR2BucketName, getR2PublicBaseUrlNormalized, getR2S3Client } from "@/lib/r2-client";
+import { PRODUCT_IMAGE_ORIGIN } from "@/lib/cf-image";
 
 async function uploadToR2(file: File, folder: string): Promise<{ url: string; error?: string }> {
   const s3Client = getR2S3Client();
@@ -75,11 +76,16 @@ export async function deleteFromR2(fileUrl: string): Promise<void> {
   const s3Client = getR2S3Client();
   const bucketName = getR2BucketName();
   const publicUrl = getR2PublicBaseUrlNormalized();
-  if (!s3Client || !bucketName || !publicUrl) return;
+  if (!s3Client || !bucketName) return;
   try {
-    const base = publicUrl.replace(/\/$/, "");
-    if (!fileUrl.startsWith(base)) return;
-    const key = fileUrl.replace(`${base}/`, "");
+    const trimmed = fileUrl.trim();
+    const bases = [publicUrl, PRODUCT_IMAGE_ORIGIN]
+      .filter((b): b is string => Boolean(b))
+      .map((b) => b.replace(/\/$/, ""));
+    const matchedBase = bases.find((b) => trimmed.startsWith(`${b}/`));
+    if (!matchedBase) return;
+    const key = trimmed.slice(matchedBase.length + 1).split("?")[0];
+    if (!key) return;
     await s3Client.send(
       new DeleteObjectCommand({
         Bucket: bucketName,

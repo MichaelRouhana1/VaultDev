@@ -478,7 +478,16 @@
     "colorToggleMore": "+{count}",
     "mobileBackAria": "رجوع",
     "mobileSearchShopAria": "تصفح المتجر",
-    "mobileAccountAria": "الحساب"
+    "mobileAccountAria": "الحساب",
+    "productVideoAria": "فيديو المنتج {name}",
+    "viewFullVideo": "مشاهدة الفيديو بملء الشاشة",
+    "playVideo": "تشغيل الفيديو",
+    "pauseVideo": "إيقاف الفيديو مؤقتًا",
+    "muteVideo": "كتم الصوت",
+    "unmuteVideo": "تشغيل الصوت",
+    "seekVideo": "تقديم أو ترجيع الفيديو",
+    "enterFullscreen": "ملء الشاشة",
+    "exitFullscreen": "الخروج من ملء الشاشة"
   },
   "PrivacyPage": {
     "metaTitle": "سياسة الخصوصية — Vault",

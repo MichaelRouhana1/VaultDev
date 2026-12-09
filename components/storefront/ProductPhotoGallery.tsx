@@ -48,18 +48,37 @@ export function ProductPhotoStrip({
   useEffect(() => {
     if (!api || !multiple) return;
     const motion = window.matchMedia(REDUCED_MOTION);
+    const rootNode = api.rootNode();
+    let inView = true;
+
     const syncPlayback = () => {
-      const autoplay = (playPreference ?? !motion.matches) && api.scrollSnapList().length > 1;
-      setPlaying(autoplay);
-      if (autoplay) api.plugins().autoScroll?.play();
+      const wantsPlay = (playPreference ?? !motion.matches) && api.scrollSnapList().length > 1;
+      setPlaying(wantsPlay);
+      const shouldRun = wantsPlay && inView && !document.hidden;
+      if (shouldRun) api.plugins().autoScroll?.play();
       else api.plugins().autoScroll?.stop();
     };
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        const nextInView = entries.some((e) => e.isIntersecting);
+        if (nextInView === inView) return;
+        inView = nextInView;
+        syncPlayback();
+      },
+      { threshold: 0.05 },
+    );
+    io.observe(rootNode);
+
     syncPlayback();
     api.on("reInit", syncPlayback).on("pointerUp", syncPlayback);
     motion.addEventListener("change", syncPlayback);
+    document.addEventListener("visibilitychange", syncPlayback);
     return () => {
+      io.disconnect();
       api.off("reInit", syncPlayback).off("pointerUp", syncPlayback);
       motion.removeEventListener("change", syncPlayback);
+      document.removeEventListener("visibilitychange", syncPlayback);
       api.plugins().autoScroll?.stop();
     };
   }, [api, multiple, playPreference]);

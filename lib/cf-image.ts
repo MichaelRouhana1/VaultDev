@@ -38,6 +38,23 @@ export function productImageSource(src: string): string {
   return src;
 }
 
+/**
+ * Rewrites legacy public `r2.dev` product video URLs onto the custom Cloudflare CDN domain
+ * so videos benefit from edge caching and byte-range streaming without `r2.dev` rate limits.
+ * Never passes videos through `/cdn-cgi/image/`.
+ */
+export function productVideoSource(src: string): string {
+  try {
+    const url = new URL(src);
+    if (url.origin === LEGACY_PRODUCT_IMAGE_ORIGIN && !url.username && !url.password && url.pathname.startsWith("/product-videos/")) {
+      return PRODUCT_IMAGE_ORIGIN + url.pathname + url.search;
+    }
+  } catch {
+    // Relative and other non-URL sources are already usable as-is.
+  }
+  return src;
+}
+
 export function cfImage(
   src: string,
   { width, quality = 75, fallback = true }: { width: number; quality?: number; fallback?: boolean },

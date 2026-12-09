@@ -37,6 +37,7 @@ type ListingSelectRow = {
   storeType: "streetwear" | "formal" | "women";
   mainCategoryId: number;
   sortOrder: number | null;
+  videoUrl: string | null;
 };
 
 export type SearchProductRow = ReturnType<typeof withLocalizedProductCopy<ListingSelectRow>>;

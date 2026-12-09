@@ -20,13 +20,21 @@ import {
   ProductCollectionsFields,
   type CollectionOption,
 } from "@/components/admin/ProductCollectionsFields";
-import { ImageUploader, type ColorEntry } from "@/components/admin/ImageUploader";
+import {
+  ImageUploader,
+  type ColorEntry,
+  type ColorImageItem,
+} from "@/components/admin/ImageUploader";
+import { ProductVideoUploader } from "@/components/admin/ProductVideoUploader";
+import { SwipeToast } from "@/components/ui/SwipeToast";
 import {
   VariantMatrixEditor,
   type VariantMatrixCell,
 } from "@/components/admin/VariantMatrixEditor";
 import { buildOptionCombos, comboKey } from "@/lib/product-variant-matrix";
+import { movePhotoByIndex } from "@/lib/photo-grid-geometry";
 import { uploadImageFileViaPresign } from "@/lib/upload-image-presigned-client";
+import { uploadVideoFileViaPresign } from "@/lib/upload-video-presigned-client";
 import type { ProductFormCategoryTree } from "@/actions/categories";
 import type { ListingStore } from "@/lib/store-scope";
 import type { AttributeWithValues } from "@/actions/attributes";
@@ -37,6 +45,10 @@ const emptyStockBySize = (): Record<string, number> =>
   Object.fromEntries(SIZES.map((s) => [s, 0])) as Record<string, number>;
 
 type OptionDraft = { id: string; name: string; valuesText: string };
+
+type CreateDeleteUndoToast =
+  | { id: string; kind: "image"; colorId: string | number; index: number; item: ColorImageItem }
+  | { id: string; kind: "video"; previousFile: File };
 
 function parseValuesFromText(text: string): string[] {
   const raw = text
@@ -85,6 +97,9 @@ export function CreateProductForm({
   const [productNameDraft, setProductNameDraft] = useState("");
 
   const [colors, setColors] = useState<ColorEntry[]>([]);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoUploadProgress, setVideoUploadProgress] = useState<number | null>(null);
+  const [deleteToasts, setDeleteToasts] = useState<CreateDeleteUndoToast[]>([]);
   const [state, setState] = useState<{ error?: string; productId?: number } | null>(null);
   const [isPending, setIsPending] = useState(false);
 
@@ -139,7 +154,7 @@ export function CreateProductForm({
         id: crypto.randomUUID(),
         name: "",
         hexCode: "#000000",
-        imageFiles: [],
+        images: [],
         stockBySize: emptyStockBySize(),
       },
     ]);
@@ -154,19 +169,73 @@ export function CreateProductForm({
   };
 
   const addFilesToColor = (id: string | number, files: File[]) => {
+    const newItems: ColorImageItem[] = files.map((file) => ({
+      id: crypto.randomUUID(),
+      kind: "new",
+      file,
+    }));
     setColors((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, imageFiles: [...c.imageFiles, ...files] } : c)),
+      prev.map((c) => (c.id === id ? { ...c, images: [...c.images, ...newItems] } : c)),
     );
   };
 
-  const removeFileFromColor = (colorId: string | number, fileIndex: number) => {
+  const removeImageFromColor = (colorId: string | number, imageIndex: number) => {
+    const targetColor = colors.find((c) => c.id === colorId);
+    const removedItem = targetColor?.images[imageIndex];
     setColors((prev) =>
       prev.map((c) =>
         c.id === colorId
-          ? { ...c, imageFiles: c.imageFiles.filter((_, i) => i !== fileIndex) }
+          ? { ...c, images: c.images.filter((_, i) => i !== imageIndex) }
           : c,
       ),
     );
+    if (removedItem) {
+      setDeleteToasts((prev) => [
+        ...prev,
+        { id: crypto.randomUUID(), kind: "image", colorId, index: imageIndex, item: removedItem },
+      ]);
+    }
+  };
+
+  const reorderImagesInColor = (colorId: string | number, fromIndex: number, toIndex: number) => {
+    setColors((prev) =>
+      prev.map((c) =>
+        c.id === colorId
+          ? { ...c, images: movePhotoByIndex(c.images, fromIndex, toIndex) }
+          : c,
+      ),
+    );
+  };
+
+  const handleRemoveVideo = () => {
+    if (!videoFile) return;
+    const prevFile = videoFile;
+    setVideoFile(null);
+    setDeleteToasts((prev) => [
+      ...prev,
+      { id: crypto.randomUUID(), kind: "video", previousFile: prevFile },
+    ]);
+  };
+
+  const handleUndoDelete = (toastItem: CreateDeleteUndoToast) => {
+    if (toastItem.kind === "image") {
+      setColors((prev) =>
+        prev.map((c) => {
+          if (c.id !== toastItem.colorId) return c;
+          if (c.images.some((img) => img.id === toastItem.item.id)) return c;
+          const next = [...c.images];
+          const insertAt = Math.min(toastItem.index, next.length);
+          next.splice(insertAt, 0, toastItem.item);
+          return { ...c, images: next };
+        }),
+      );
+    } else if (toastItem.kind === "video") {
+      setVideoFile(toastItem.previousFile);
+    }
+  };
+
+  const dismissDeleteToast = (id: string) => {
+    setDeleteToasts((prev) => prev.filter((item) => item.id !== id));
   };
 
   const addOption = () => {
@@ -268,55 +337,86 @@ export function CreateProductForm({
     setIsPending(true);
     setState(null);
 
-    const formData = new FormData(form);
-    collectionIds.forEach((id) => formData.append("collectionIds", String(id)));
-    formData.set("color_count", String(colors.length));
-    for (let i = 0; i < colors.length; i++) {
-      const color = colors[i]!;
-      formData.set(`color_${i}_name`, color.name.trim());
-      formData.set(`color_${i}_hex`, color.hexCode || "#000000");
-      const urls: string[] = [];
-      for (const file of color.imageFiles) {
-        const up = await uploadImageFileViaPresign(file, "product-images");
-        if ("error" in up) {
-          setState({ error: up.error });
-          setIsPending(false);
+    try {
+      const formData = new FormData(form);
+      collectionIds.forEach((id) => formData.append("collectionIds", String(id)));
+      formData.set("color_count", String(colors.length));
+      for (let i = 0; i < colors.length; i++) {
+        const color = colors[i]!;
+        formData.set(`color_${i}_name`, color.name.trim());
+        formData.set(`color_${i}_hex`, color.hexCode || "#000000");
+        const urls: string[] = [];
+        for (const item of color.images) {
+          if (item.kind === "existing") {
+            urls.push(item.url);
+          } else {
+            const up = await uploadImageFileViaPresign(item.file, "product-images");
+            if ("error" in up) {
+              setState({ error: up.error });
+              return;
+            }
+            urls.push(up.publicUrl);
+          }
+        }
+        formData.set(`color_${i}_imageUrls`, JSON.stringify(urls));
+      }
+
+      if (videoFile) {
+        setVideoUploadProgress(0);
+        const videoUp = await uploadVideoFileViaPresign(videoFile, "product-videos", {
+          onProgress: setVideoUploadProgress,
+        });
+        setVideoUploadProgress(null);
+        if ("error" in videoUp) {
+          setState({ error: videoUp.error });
           return;
         }
-        urls.push(up.publicUrl);
+        formData.set("videoUrl", videoUp.publicUrl);
+      } else {
+        formData.set("videoUrl", "");
       }
-      formData.set(`color_${i}_imageUrls`, JSON.stringify(urls));
-    }
 
-    if (hasVariants) {
-      formData.set("optionsJson", JSON.stringify(parsedOptionsForCombos));
-      const variantsPayload = combos.map((combo) => {
-        const k = comboKey(optionNamesForKeys, combo);
-        const cell = matrix[k]!;
-        const po = cell.priceOverride.trim();
-        let price_override: number | null = null;
-        if (po !== "") {
-          price_override = parseFloat(po);
-        }
-        return {
-          sku: cell.sku.trim(),
-          stock_quantity: parseInt(cell.stockQuantity, 10) || 0,
-          price_override,
-          optionValues: combo,
-        };
+      if (hasVariants) {
+        formData.set("optionsJson", JSON.stringify(parsedOptionsForCombos));
+        const variantsPayload = combos.map((combo) => {
+          const k = comboKey(optionNamesForKeys, combo);
+          const cell = matrix[k]!;
+          const po = cell.priceOverride.trim();
+          let price_override: number | null = null;
+          if (po !== "") {
+            price_override = parseFloat(po);
+          }
+          return {
+            sku: cell.sku.trim(),
+            stock_quantity: parseInt(cell.stockQuantity, 10) || 0,
+            price_override,
+            optionValues: combo,
+          };
+        });
+        formData.set("variantsJson", JSON.stringify(variantsPayload));
+      } else {
+        formData.set("defaultSku", defaultSku.trim());
+        formData.set("defaultStockQuantity", String(parseInt(defaultStock, 10) || 0));
+      }
+
+      const result = await createProduct(formData);
+      setState(result);
+      if (result.productId) {
+        setDeleteToasts([]);
+        router.push("/admin/products");
+        router.refresh();
+      }
+    } catch (err) {
+      console.error("Failed to create product:", err);
+      setState({
+        error:
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not create product. Please try again.",
       });
-      formData.set("variantsJson", JSON.stringify(variantsPayload));
-    } else {
-      formData.set("defaultSku", defaultSku.trim());
-      formData.set("defaultStockQuantity", String(parseInt(defaultStock, 10) || 0));
-    }
-
-    const result = await createProduct(formData);
-    setState(result);
-    setIsPending(false);
-    if (result.productId) {
-      router.push("/admin/products");
-      router.refresh();
+    } finally {
+      setVideoUploadProgress(null);
+      setIsPending(false);
     }
   }
 
@@ -461,7 +561,8 @@ export function CreateProductForm({
                 onUpdate={(updates) => updateColor(color.id, updates)}
                 onRemove={() => removeColor(color.id)}
                 onAddFiles={(files) => addFilesToColor(color.id, files)}
-                onRemoveFile={(idx) => removeFileFromColor(color.id, idx)}
+                onRemoveImage={(idx) => removeImageFromColor(color.id, idx)}
+                onReorderImages={(from, to) => reorderImagesInColor(color.id, from, to)}
                 canRemove={hasVariants && colors.length > 1}
               />
             ))}
@@ -475,6 +576,14 @@ export function CreateProductForm({
               </div>
             )}
           </div>
+
+          <ProductVideoUploader
+            videoFile={videoFile}
+            onSelectFile={setVideoFile}
+            onRemove={handleRemoveVideo}
+            uploadProgress={videoUploadProgress}
+            disabled={isPending}
+          />
 
           {hasVariants ? (
             <div className="space-y-4 border-t border-border pt-6">
@@ -554,6 +663,20 @@ export function CreateProductForm({
           </div>
         </CardContent>
       </Card>
+
+      {deleteToasts.map((toastItem, index) => (
+        <SwipeToast
+          key={toastItem.id}
+          title={toastItem.kind === "video" ? "Video removed" : "Image deleted"}
+          actionLabel="Undo"
+          fuseColor="#ed2f2f"
+          duration={4500}
+          stack={(deleteToasts.length - 1 - index) * 68}
+          layer={index}
+          onAction={() => handleUndoDelete(toastItem)}
+          onClose={() => dismissDeleteToast(toastItem.id)}
+        />
+      ))}
     </form>
   );
 }

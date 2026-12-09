@@ -14,9 +14,11 @@ import {
   variantOptionValues,
 } from "@/db/schema";
 import {
+  parseOptionalTrustedR2VideoUrlFromForm,
   parseTrustedR2ImageUrlArray,
   parseTrustedR2ImageUrlArrayFromFormKey,
 } from "@/lib/parse-trusted-r2-image-urls";
+import { deleteFromR2 } from "@/lib/uploadImages";
 import { auditLog } from "@/lib/audit";
 import {
   productCreateOptionSchema,
@@ -92,13 +94,14 @@ export async function updateProduct(
   const { userId } = gate;
 
   const [existingProduct] = await db
-    .select({ id: products.id })
+    .select({ id: products.id, videoUrl: products.videoUrl })
     .from(products)
     .where(eq(products.id, validProductId))
     .limit(1);
   if (!existingProduct) {
     return { success: false, error: "Product not found" };
   }
+  const previousVideoUrl = existingProduct.videoUrl ?? null;
 
   const {
     name,
@@ -213,6 +216,12 @@ export async function updateProduct(
     return { success: false, error: collErr };
   }
 
+  const videoUrlParsed = parseOptionalTrustedR2VideoUrlFromForm(formData, "videoUrl");
+  if (!videoUrlParsed.ok) {
+    return { success: false, error: videoUrlParsed.error };
+  }
+  const videoUrl = videoUrlParsed.url;
+
   type ColorEntry = {
     existingId: number | null;
     name: string;
@@ -281,235 +290,293 @@ export async function updateProduct(
     }
   }
 
-  await db.transaction(async (tx) => {
-    await tx
-      .update(products)
-      .set({
-        name: name.trim(),
-        description: description?.trim() || null,
-        price: parseFloat(price).toFixed(2),
-        storeType,
-        mainCategoryId,
-        color: mergedColors[0]?.name ?? null,
-        isVisible,
-      })
-      .where(eq(products.id, validProductId));
+  try {
+    await db.transaction(async (tx) => {
+      await tx
+        .update(products)
+        .set({
+          name: name.trim(),
+          description: description?.trim() || null,
+          price: parseFloat(price).toFixed(2),
+          storeType,
+          mainCategoryId,
+          color: mergedColors[0]?.name ?? null,
+          isVisible,
+          videoUrl,
+        })
+        .where(eq(products.id, validProductId));
 
-    const existingColors = await tx
-      .select()
-      .from(productColors)
-      .where(eq(productColors.productId, validProductId));
+      const existingColors = await tx
+        .select()
+        .from(productColors)
+        .where(eq(productColors.productId, validProductId));
 
-    const colorIds: number[] = [];
-    for (let i = 0; i < mergedColors.length; i++) {
-      const entry = mergedColors[i];
-      const imageUrls = entry.imageUrls;
+      const colorIds: number[] = [];
+      for (let i = 0; i < mergedColors.length; i++) {
+        const entry = mergedColors[i];
+        const imageUrls = entry.imageUrls;
 
-      const existingColor =
-        entry.existingId != null
-          ? existingColors.find((c) => c.id === entry.existingId)
-          : existingColors.find((c) => c.name.trim().toLowerCase() === entry.name.trim().toLowerCase()) ?? null;
-      if (existingColor) {
-        await tx
-          .update(productColors)
-          .set({
-            name: entry.name,
-            hexCode: entry.hexCode,
-            imageUrls,
-          })
-          .where(eq(productColors.id, existingColor.id));
-        colorIds.push(existingColor.id);
-      } else {
-        const [inserted] = await tx
-          .insert(productColors)
-          .values({
-            productId: validProductId,
-            name: entry.name,
-            hexCode: entry.hexCode,
-            imageUrls,
-          })
-          .returning({ id: productColors.id });
-        colorIds.push(inserted.id);
-      }
-    }
-
-    const keptIds = new Set(colorIds);
-    for (const c of existingColors) {
-      if (!keptIds.has(c.id)) {
-        await tx.delete(productVariants).where(eq(productVariants.colorId, c.id));
-        await tx.delete(productColors).where(eq(productColors.id, c.id));
-      }
-    }
-
-    await tx.delete(productOptions).where(eq(productOptions.productId, validProductId));
-
-    const existingVariants = await tx
-      .select()
-      .from(productVariants)
-      .where(eq(productVariants.productId, validProductId));
-
-    const existingBySku = new Map<string, (typeof existingVariants)[number]>();
-    for (const ev of existingVariants) {
-      const s = ev.sku?.trim();
-      if (s) existingBySku.set(s, ev);
-    }
-
-    const fallbackColorId = colorIds[0]!;
-    const colorNameToId = new Map(
-      mergedColors.map((c, i) => [c.name.trim().toLowerCase(), colorIds[i]!] as const),
-    );
-
-    const keptVariantIds = new Set<number>();
-
-    for (const vrow of variantsPayload) {
-      const sku = vrow.sku.trim();
-      const colorId = resolveLegacyVariantColorId(vrow, optionsPayload, colorNameToId, fallbackColorId);
-      const size = resolveLegacyVariantSize(vrow, optionsPayload);
-      const priceOverride =
-        vrow.price_override != null && vrow.price_override > 0 ? vrow.price_override.toFixed(2) : null;
-
-      const match = existingBySku.get(sku);
-      if (match) {
-        await tx
-          .update(productVariants)
-          .set({
-            colorId,
-            size,
-            stock: vrow.stock_quantity,
-            stockQuantity: vrow.stock_quantity,
-            sku,
-            priceOverride,
-          })
-          .where(eq(productVariants.id, match.id));
-        keptVariantIds.add(match.id);
-      } else {
-        const [ins] = await tx
-          .insert(productVariants)
-          .values({
-            productId: validProductId,
-            colorId,
-            size,
-            stock: vrow.stock_quantity,
-            stockQuantity: vrow.stock_quantity,
-            sku,
-            priceOverride,
-          })
-          .returning({ id: productVariants.id });
-        keptVariantIds.add(ins.id);
-      }
-    }
-
-    const orphanIds = existingVariants.map((v) => v.id).filter((id) => !keptVariantIds.has(id));
-    if (orphanIds.length > 0) {
-      await tx.delete(productVariants).where(inArray(productVariants.id, orphanIds));
-    }
-
-    if (hasVariants && optionsPayload.length > 0) {
-      const optionIds: number[] = [];
-      for (let oi = 0; oi < optionsPayload.length; oi++) {
-        const o = optionsPayload[oi]!;
-        const [row] = await tx
-          .insert(productOptions)
-          .values({
-            productId: validProductId,
-            name: o.name.trim(),
-            sortOrder: oi,
-          })
-          .returning({ id: productOptions.id });
-        optionIds.push(row.id);
-      }
-
-      const valueIdByOptionIndex = new Map<number, Map<string, number>>();
-
-      for (let oi = 0; oi < optionsPayload.length; oi++) {
-        const o = optionsPayload[oi]!;
-        const optionId = optionIds[oi]!;
-        const slugUsed = new Set<string>();
-        const labelToId = new Map<string, number>();
-        let sortOrder = 0;
-        for (const val of o.values) {
-          const trimmed = formatProductNameTitleCase(val.trim());
-          const slug = allocateUniqueOptionValueSlug(trimmed, slugUsed);
-          const productColorId = productColorIdForOptionValue(o.name, trimmed, colorNameToId);
-          const [ins] = await tx
-            .insert(productOptionValues)
+        const existingColor =
+          entry.existingId != null
+            ? existingColors.find((c) => c.id === entry.existingId)
+            : existingColors.find((c) => c.name.trim().toLowerCase() === entry.name.trim().toLowerCase()) ?? null;
+        if (existingColor) {
+          await tx
+            .update(productColors)
+            .set({
+              name: entry.name,
+              hexCode: entry.hexCode,
+              imageUrls,
+            })
+            .where(eq(productColors.id, existingColor.id));
+          colorIds.push(existingColor.id);
+        } else {
+          const [inserted] = await tx
+            .insert(productColors)
             .values({
+              productId: validProductId,
+              name: entry.name,
+              hexCode: entry.hexCode,
+              imageUrls,
+            })
+            .returning({ id: productColors.id });
+          colorIds.push(inserted.id);
+        }
+      }
+
+      const keptIds = new Set(colorIds);
+      const removedColorIds = existingColors.filter((c) => !keptIds.has(c.id)).map((c) => c.id);
+      if (removedColorIds.length > 0) {
+        await tx.delete(productVariants).where(inArray(productVariants.colorId, removedColorIds));
+        await tx.delete(productColors).where(inArray(productColors.id, removedColorIds));
+      }
+
+      await tx.delete(productOptions).where(eq(productOptions.productId, validProductId));
+
+      const existingVariants = await tx
+        .select()
+        .from(productVariants)
+        .where(eq(productVariants.productId, validProductId));
+
+      const existingBySku = new Map<string, (typeof existingVariants)[number]>();
+      for (const ev of existingVariants) {
+        const s = ev.sku?.trim();
+        if (s) existingBySku.set(s, ev);
+      }
+
+      const fallbackColorId = colorIds[0]!;
+      const colorNameToId = new Map(
+        mergedColors.map((c, i) => [c.name.trim().toLowerCase(), colorIds[i]!] as const),
+      );
+
+      const keptVariantIds = new Set<number>();
+      const skuToVariantId = new Map<string, number>();
+      const variantsToInsert: Array<{
+        productId: number;
+        colorId: number;
+        size: string;
+        stock: number;
+        stockQuantity: number;
+        sku: string;
+        priceOverride: string | null;
+      }> = [];
+
+      for (const vrow of variantsPayload) {
+        const sku = vrow.sku.trim();
+        const colorId = resolveLegacyVariantColorId(vrow, optionsPayload, colorNameToId, fallbackColorId);
+        const size = resolveLegacyVariantSize(vrow, optionsPayload);
+        const priceOverride =
+          vrow.price_override != null && vrow.price_override > 0 ? vrow.price_override.toFixed(2) : null;
+
+        const match = existingBySku.get(sku);
+        if (match) {
+          const changed =
+            match.colorId !== colorId ||
+            match.size !== size ||
+            match.stock !== vrow.stock_quantity ||
+            match.stockQuantity !== vrow.stock_quantity ||
+            (match.priceOverride ?? null) !== priceOverride;
+          if (changed) {
+            await tx
+              .update(productVariants)
+              .set({
+                colorId,
+                size,
+                stock: vrow.stock_quantity,
+                stockQuantity: vrow.stock_quantity,
+                sku,
+                priceOverride,
+              })
+              .where(eq(productVariants.id, match.id));
+          }
+          keptVariantIds.add(match.id);
+          skuToVariantId.set(sku, match.id);
+        } else {
+          variantsToInsert.push({
+            productId: validProductId,
+            colorId,
+            size,
+            stock: vrow.stock_quantity,
+            stockQuantity: vrow.stock_quantity,
+            sku,
+            priceOverride,
+          });
+        }
+      }
+
+      if (variantsToInsert.length > 0) {
+        const insertedVariants = await tx
+          .insert(productVariants)
+          .values(variantsToInsert)
+          .returning({ id: productVariants.id, sku: productVariants.sku });
+        for (const ins of insertedVariants) {
+          keptVariantIds.add(ins.id);
+          if (ins.sku?.trim()) skuToVariantId.set(ins.sku.trim(), ins.id);
+        }
+      }
+
+      const orphanIds = existingVariants.map((v) => v.id).filter((id) => !keptVariantIds.has(id));
+      if (orphanIds.length > 0) {
+        await tx.delete(productVariants).where(inArray(productVariants.id, orphanIds));
+      }
+
+      if (hasVariants && optionsPayload.length > 0) {
+        const insertedOptions = await tx
+          .insert(productOptions)
+          .values(
+            optionsPayload.map((o, oi) => ({
+              productId: validProductId,
+              name: o.name.trim(),
+              sortOrder: oi,
+            })),
+          )
+          .returning({ id: productOptions.id, sortOrder: productOptions.sortOrder });
+
+        const optionIdByIndex = new Map<number, number>();
+        for (const row of insertedOptions) {
+          optionIdByIndex.set(row.sortOrder, row.id);
+        }
+
+        const optionValuesToInsert: Array<{
+          productOptionId: number;
+          value: string;
+          slug: string;
+          sortOrder: number;
+          productColorId: number | null;
+        }> = [];
+
+        for (let oi = 0; oi < optionsPayload.length; oi++) {
+          const o = optionsPayload[oi]!;
+          const optionId = optionIdByIndex.get(oi)!;
+          const slugUsed = new Set<string>();
+          let sortOrder = 0;
+          for (const val of o.values) {
+            const trimmed = formatProductNameTitleCase(val.trim());
+            const slug = allocateUniqueOptionValueSlug(trimmed, slugUsed);
+            const productColorId = productColorIdForOptionValue(o.name, trimmed, colorNameToId);
+            optionValuesToInsert.push({
               productOptionId: optionId,
               value: trimmed,
               slug,
               sortOrder,
               productColorId,
-            })
-            .returning({ id: productOptionValues.id });
-          labelToId.set(trimmed, ins.id);
-          sortOrder += 1;
-        }
-        valueIdByOptionIndex.set(oi, labelToId);
-      }
-
-      const skuToVariantId = new Map<string, number>();
-      const finalRows = await tx
-        .select({ id: productVariants.id, sku: productVariants.sku })
-        .from(productVariants)
-        .where(eq(productVariants.productId, validProductId));
-      for (const fr of finalRows) {
-        if (fr.sku?.trim()) skuToVariantId.set(fr.sku.trim(), fr.id);
-      }
-
-      for (const vrow of variantsPayload) {
-        const vid = skuToVariantId.get(vrow.sku.trim());
-        if (vid == null) {
-          throw new Error(`Missing variant row after upsert for SKU ${vrow.sku}`);
-        }
-        for (let oi = 0; oi < optionsPayload.length; oi++) {
-          const o = optionsPayload[oi]!;
-          const label = vrow.optionValues[o.name];
-          if (label == null) {
-            throw new Error(`Missing option value for ${o.name}`);
+            });
+            sortOrder += 1;
           }
-          const map = valueIdByOptionIndex.get(oi)!;
-          const optValId = map.get(formatProductNameTitleCase(label.trim()));
-          if (optValId == null) {
-            throw new Error(`Unknown value "${label}" for option ${o.name}`);
+        }
+
+        const insertedOptionValues =
+          optionValuesToInsert.length > 0
+            ? await tx
+                .insert(productOptionValues)
+                .values(optionValuesToInsert)
+                .returning({
+                  id: productOptionValues.id,
+                  productOptionId: productOptionValues.productOptionId,
+                  value: productOptionValues.value,
+                })
+            : [];
+
+        const valueIdByOptionId = new Map<number, Map<string, number>>();
+        for (const ov of insertedOptionValues) {
+          let map = valueIdByOptionId.get(ov.productOptionId);
+          if (!map) {
+            map = new Map();
+            valueIdByOptionId.set(ov.productOptionId, map);
           }
-          await tx.insert(variantOptionValues).values({
-            productVariantId: vid,
-            productOptionValueId: optValId,
-          });
+          map.set(ov.value, ov.id);
+        }
+
+        const variantOptionLinksToInsert: Array<{
+          productVariantId: number;
+          productOptionValueId: number;
+        }> = [];
+
+        for (const vrow of variantsPayload) {
+          const vid = skuToVariantId.get(vrow.sku.trim());
+          if (vid == null) {
+            throw new Error(`Missing variant row after upsert for SKU ${vrow.sku}`);
+          }
+          for (let oi = 0; oi < optionsPayload.length; oi++) {
+            const o = optionsPayload[oi]!;
+            const optionId = optionIdByIndex.get(oi)!;
+            const label = vrow.optionValues[o.name];
+            if (label == null) {
+              throw new Error(`Missing option value for ${o.name}`);
+            }
+            const map = valueIdByOptionId.get(optionId);
+            const optValId = map?.get(formatProductNameTitleCase(label.trim()));
+            if (optValId == null) {
+              throw new Error(`Unknown value "${label}" for option ${o.name}`);
+            }
+            variantOptionLinksToInsert.push({
+              productVariantId: vid,
+              productOptionValueId: optValId,
+            });
+          }
+        }
+
+        if (variantOptionLinksToInsert.length > 0) {
+          await tx.insert(variantOptionValues).values(variantOptionLinksToInsert);
         }
       }
-    }
 
-    await tx.delete(productCollections).where(eq(productCollections.productId, validProductId));
-    if (collectionIds.length > 0) {
-      await tx.insert(productCollections).values(
-        collectionIds.map((collectionId) => ({
-          productId: validProductId,
-          collectionId,
-        })),
-      );
-    }
+      await tx.delete(productCollections).where(eq(productCollections.productId, validProductId));
+      if (collectionIds.length > 0) {
+        await tx.insert(productCollections).values(
+          collectionIds.map((collectionId) => ({
+            productId: validProductId,
+            collectionId,
+          })),
+        );
+      }
 
-    await tx.delete(productAttributeValues).where(eq(productAttributeValues.productId, validProductId));
-    if (attributeValueIds.length > 0) {
-      await tx.insert(productAttributeValues).values(
-        attributeValueIds.map((attributeValueId) => ({
-          productId: validProductId,
-          attributeValueId,
-        })),
-      );
-    }
-  });
+      await tx.delete(productAttributeValues).where(eq(productAttributeValues.productId, validProductId));
+      if (attributeValueIds.length > 0) {
+        await tx.insert(productAttributeValues).values(
+          attributeValueIds.map((attributeValueId) => ({
+            productId: validProductId,
+            attributeValueId,
+          })),
+        );
+      }
+    });
+  } catch (err) {
+    logger.error("Update product transaction failed", err, { productId: validProductId });
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to save product changes. Please try again.",
+    };
+  }
 
-  const afterRows = await db
-    .select({ sku: productVariants.sku, stockQuantity: productVariants.stockQuantity })
-    .from(productVariants)
-    .where(eq(productVariants.productId, validProductId));
+  if (previousVideoUrl && previousVideoUrl !== videoUrl) {
+    void deleteFromR2(previousVideoUrl);
+  }
+
   const afterStockBySku = new Map<string, number>();
-  for (const r of afterRows) {
-    if (r.sku?.trim()) {
-      afterStockBySku.set(r.sku.trim(), r.stockQuantity ?? 0);
-    }
+  for (const vrow of variantsPayload) {
+    const s = vrow.sku.trim();
+    if (s) afterStockBySku.set(s, vrow.stock_quantity ?? 0);
   }
 
   const stockChanges: { sku: string; previous: number; next: number }[] = [];

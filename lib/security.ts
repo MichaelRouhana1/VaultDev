@@ -10,6 +10,7 @@ import { redirect } from "@/i18n/navigation";
 import { auditLog } from "@/lib/audit";
 import { isDashboardRole } from "@/lib/clerk-dashboard-role";
 import { MAX_IMAGE_UPLOAD_BYTES } from "@/lib/image-upload-limits";
+import { MAX_VIDEO_UPLOAD_BYTES } from "@/lib/video-upload-limits";
 
 /** Allowed image extensions and MIME types for product/hero/lookbook uploads */
 export const ALLOWED_IMAGE_EXTENSIONS = [
@@ -106,16 +107,42 @@ function imageMimeMatchesExtension(ext: string, rawType: string): boolean {
   return false;
 }
 
-/** Allowed video extensions and MIME types for home video upload */
-export const ALLOWED_VIDEO_EXTENSIONS = ["mp4", "webm"] as const;
+/** Allowed video extensions and MIME types for product/home video uploads */
+export const ALLOWED_VIDEO_EXTENSIONS = ["mp4", "webm", "mov"] as const;
 export const ALLOWED_VIDEO_MIME_TYPES = [
   "video/mp4",
   "video/webm",
+  "video/quicktime",
 ] as const;
+
+const VIDEO_EXT_TO_MIME: Record<string, string> = {
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+};
+
+export function canonicalVideoMimeFromExt(ext: string): string {
+  return VIDEO_EXT_TO_MIME[ext.toLowerCase()] ?? "application/octet-stream";
+}
+
+function videoMimeMatchesExtension(ext: string, rawType: string): boolean {
+  const type = rawType.trim().toLowerCase();
+  const generic = type === "" || type === "application/octet-stream";
+  if (ext === "mp4") {
+    return generic || type === "video/mp4" || type === "video/x-m4v";
+  }
+  if (ext === "webm") {
+    return generic || type === "video/webm";
+  }
+  if (ext === "mov") {
+    return generic || type === "video/quicktime" || type === "video/mp4";
+  }
+  return false;
+}
 
 /** Max file sizes in bytes */
 export const MAX_IMAGE_SIZE_BYTES = MAX_IMAGE_UPLOAD_BYTES;
-export const MAX_VIDEO_SIZE_BYTES = 50 * 1024 * 1024; // 50MB
+export const MAX_VIDEO_SIZE_BYTES = MAX_VIDEO_UPLOAD_BYTES;
 
 /**
  * Cap for payloads accepted by Server Actions (`next.config.ts` `experimental.serverActions.bodySizeLimit`).
@@ -183,7 +210,6 @@ export function validateUploadFile(
 ): ValidateUploadFileResult {
   const ext = (file.name.split(".").pop() || "").toLowerCase();
   const allowedExts: readonly string[] = kind === "image" ? ALLOWED_IMAGE_EXTENSIONS : ALLOWED_VIDEO_EXTENSIONS;
-  const allowedMimes: readonly string[] = kind === "image" ? ALLOWED_IMAGE_MIME_TYPES : ALLOWED_VIDEO_MIME_TYPES;
   const maxSize = kind === "image" ? MAX_IMAGE_SIZE_BYTES : MAX_VIDEO_SIZE_BYTES;
 
   if (!ext || !allowedExts.includes(ext)) {
@@ -200,10 +226,10 @@ export function validateUploadFile(
         error: `Invalid MIME type for .${ext}. Use a supported image type (JPEG, PNG, GIF, WebP, AVIF, HEIC, TIFF, SVG).`,
       };
     }
-  } else if (!allowedMimes.includes(file.type)) {
+  } else if (!videoMimeMatchesExtension(ext, file.type)) {
     return {
       ok: false,
-      error: `Invalid MIME type. Allowed: ${allowedMimes.join(", ")}`,
+      error: `Invalid MIME type for .${ext}. Use MP4, WebM, or MOV video.`,
     };
   }
 

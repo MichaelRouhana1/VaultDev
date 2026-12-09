@@ -21,4 +21,5 @@ export const listingProductColumns = {
   storeType: products.storeType,
   mainCategoryId: products.mainCategoryId,
   sortOrder: products.sortOrder,
+  videoUrl: products.videoUrl,
 } as const;

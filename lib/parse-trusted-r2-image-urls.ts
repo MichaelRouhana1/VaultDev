@@ -41,3 +41,16 @@ export function parseOptionalTrustedR2ImageUrlFromForm(
   if (!isTrustedR2PublicUrl(u.data)) return { ok: false, error: "Image URL must use configured storage" };
   return { ok: true, url: u.data };
 }
+
+/** Optional single product video URL from FormData (empty = null). */
+export function parseOptionalTrustedR2VideoUrlFromForm(
+  formData: FormData,
+  key: string
+): { ok: true; url: string | null } | { ok: false; error: string } {
+  const raw = formData.get(key)?.toString().trim();
+  if (!raw) return { ok: true, url: null };
+  const u = z.string().url().safeParse(raw);
+  if (!u.success) return { ok: false, error: "Invalid video URL" };
+  if (!isTrustedR2PublicUrl(u.data)) return { ok: false, error: "Video URL must use configured storage" };
+  return { ok: true, url: u.data };
+}

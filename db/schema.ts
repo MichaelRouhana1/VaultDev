@@ -154,6 +154,8 @@ export const products = pgTable("products", {
     .references(() => categories.id),
   /** Optional manual merchandising rank (1, 2, 3…); null falls back to newest-first (`id DESC`). */
   sortOrder: integer("sort_order"),
+  /** Optional product video URL stored in R2 (`product-videos/...`); shown on desktop PDP below carousel. */
+  videoUrl: text("video_url"),
 }, (t) => [
   index("products_store_type_visible_archived_idx").on(t.storeType, t.isVisible, t.isArchived),
   index("products_main_category_id_idx").on(t.mainCategoryId),

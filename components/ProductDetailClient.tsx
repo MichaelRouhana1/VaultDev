@@ -5,6 +5,7 @@ import { ProductCard } from "@/components/ProductCard";
 import { cn } from "@/lib/utils";
 import { ProductDetailAccordion } from "@/components/ProductDetailAccordion";
 import { ProductPhotoStrip, ProductPhotoViewer, type ProductPhoto } from "@/components/storefront/ProductPhotoGallery";
+import { ProductDetailVideo } from "@/components/storefront/ProductDetailVideo";
 import { useOpenProductZoom, type ProductZoomSession } from "@/components/storefront/ProgressiveZoomPhoto";
 import { ProductImage } from "@/components/storefront/ProductImage";
 import type { ProductColor } from "@/db/schema";
@@ -41,6 +42,8 @@ function NewProductDetailDesktop({
   } = details;
   const [imageErrorsKey, setImageErrorsKey] = useState("");
   const [imageErrors, setImageErrors] = useState<Record<number, boolean>>({});
+  const [videoErrorSrc, setVideoErrorSrc] = useState<string | null>(null);
+  const [videoFullscreenOpen, setVideoFullscreenOpen] = useState(false);
   const [photoViewer, setPhotoViewer] = useState<{ photos: ProductPhoto[]; index: number; session: ProductZoomSession } | null>(null);
   const photoTriggerRef = useRef<HTMLButtonElement>(null);
   const similarSectionRef = useRef<HTMLElement | null>(null);
@@ -140,9 +143,13 @@ function NewProductDetailDesktop({
   };
 
   const mainPhoto = photos[0];
+  const productVideoUrl = product.videoUrl?.trim() || null;
+  const hasDesktopVideo = Boolean(productVideoUrl) && videoErrorSrc !== productVideoUrl;
+  const hasDetailsMedia = hasDesktopVideo || Boolean(mainPhoto);
   const colorName = selectedColor?.name ?? product.color;
   const stickyThumbSrc = imageUrls[0] && !imageErrors[0] ? imageUrls[0] : null;
-  const showStickyBuyBar = similarProducts.length > 0 && similarSectionInView && !photoViewer;
+  const showStickyBuyBar =
+    similarProducts.length > 0 && similarSectionInView && !photoViewer && !videoFullscreenOpen;
 
   useProductStickyBuybar(stickyBuyBarRef, showStickyBuyBar, "(min-width: 768px)");
 
@@ -298,8 +305,17 @@ function NewProductDetailDesktop({
         {renderPurchasePanel()}
       </div>
 
-      <section className={cn("hidden items-center md:grid", mainPhoto ? styles.details : "grid-cols-1")}>
-        {mainPhoto && (
+      <section className={cn("hidden items-center md:grid", hasDetailsMedia ? styles.details : "grid-cols-1")}>
+        {hasDesktopVideo && productVideoUrl ? (
+          <ProductDetailVideo
+            src={productVideoUrl}
+            posterSrc={mainPhoto?.src}
+            name={product.name}
+            onVideoError={() => setVideoErrorSrc(productVideoUrl)}
+            onPosterError={mainPhoto ? () => handleImageError(mainPhoto.index) : undefined}
+            onFullscreenChange={setVideoFullscreenOpen}
+          />
+        ) : mainPhoto ? (
           <button
             type="button"
             onClick={(event) => openPhotoViewer(mainPhoto.index, event.currentTarget)}
@@ -318,7 +334,7 @@ function NewProductDetailDesktop({
               onError={() => handleImageError(mainPhoto.index)}
             />
           </button>
-        )}
+        ) : null}
         <div className="px-[clamp(1.5rem,10.5vw,14rem)] py-12">
           <ProductDetailAccordion
             id="product-details-desktop"

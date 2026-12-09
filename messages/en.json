@@ -478,7 +478,16 @@
     "colorToggleMore": "+{count}",
     "mobileBackAria": "Go back",
     "mobileSearchShopAria": "Browse shop",
-    "mobileAccountAria": "Account"
+    "mobileAccountAria": "Account",
+    "productVideoAria": "Product video for {name}",
+    "viewFullVideo": "Watch video in fullscreen",
+    "playVideo": "Play video",
+    "pauseVideo": "Pause video",
+    "muteVideo": "Mute video",
+    "unmuteVideo": "Unmute video",
+    "seekVideo": "Seek video timeline",
+    "enterFullscreen": "Enter full screen",
+    "exitFullscreen": "Exit full screen"
   },
   "PrivacyPage": {
     "metaTitle": "Privacy Policy — Vault",

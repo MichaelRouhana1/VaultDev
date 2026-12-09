@@ -272,6 +272,17 @@ export function buildContentSecurityPolicy(nonce: string): string {
     ...(metaPixel ? [META_IMG_ORIGIN] : []),
   ]);
 
+  const mediaSrc = joinCspSources(
+    Array.from(
+      new Set([
+        "'self'",
+        "blob:",
+        PRODUCT_IMAGE_ORIGIN,
+        ...(r2Host ? [`https://${r2Host}`] : []),
+      ]),
+    ),
+  );
+
   const connectParts: string[] = [
     "'self'",
     ...getClerkCustomFrontendApiConnectSources(),
@@ -307,6 +318,7 @@ export function buildContentSecurityPolicy(nonce: string): string {
     script-src ${scriptSrc};
     style-src 'self' 'unsafe-inline';
     img-src ${imgSrc};
+    media-src ${mediaSrc};
     font-src 'self';
     connect-src ${connectSrc};
     frame-src ${frameSrc};

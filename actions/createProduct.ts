@@ -12,7 +12,10 @@ import {
   productOptionValues,
   variantOptionValues,
 } from "@/db/schema";
-import { parseTrustedR2ImageUrlArrayFromFormKey } from "@/lib/parse-trusted-r2-image-urls";
+import {
+  parseOptionalTrustedR2VideoUrlFromForm,
+  parseTrustedR2ImageUrlArrayFromFormKey,
+} from "@/lib/parse-trusted-r2-image-urls";
 import { auditLog } from "@/lib/audit";
 import {
   productCreateBaseSchema,
@@ -192,6 +195,12 @@ export async function createProduct(formData: FormData): Promise<{ success?: boo
     return { success: false, error: collErr };
   }
 
+  const videoUrlParsed = parseOptionalTrustedR2VideoUrlFromForm(formData, "videoUrl");
+  if (!videoUrlParsed.ok) {
+    return { success: false, error: videoUrlParsed.error };
+  }
+  const videoUrl = videoUrlParsed.url;
+
   const colorEntries: Array<{
     name: string;
     hexCode: string | null;
@@ -241,6 +250,7 @@ export async function createProduct(formData: FormData): Promise<{ success?: boo
         mainCategoryId,
         color: mergedColors[0]?.name ?? null,
         isVisible,
+        videoUrl,
       })
       .returning({ id: products.id });
 

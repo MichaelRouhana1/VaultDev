@@ -21,6 +21,7 @@ export function ProductTaxonomyFields({
   initialMainCategoryId,
   listingStore,
   onListingStoreChange,
+  onMainCategoryChange,
 }: {
   categoryTrees: Record<Store, ProductFormCategoryTree>;
   initialStoreType: Store;
@@ -28,6 +29,7 @@ export function ProductTaxonomyFields({
   /** When set with `onListingStoreChange`, store radios are controlled (e.g. to sync collection pickers). */
   listingStore?: Store;
   onListingStoreChange?: (next: Store) => void;
+  onMainCategoryChange?: (nextCategoryId: string) => void;
 }) {
   const [internalStore, setInternalStore] = useState<Store>(initialStoreType);
   const isControlled = listingStore !== undefined && onListingStoreChange !== undefined;
@@ -61,11 +63,13 @@ export function ProductTaxonomyFields({
       setInternalStore(next);
     }
     setMainId("");
+    onMainCategoryChange?.("");
     setCategoryError(false);
   }
 
   function selectCategory(next: string) {
     setMainId(next);
+    onMainCategoryChange?.(next);
     setCategoryError(false);
   }
 
